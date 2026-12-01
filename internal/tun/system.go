@@ -230,9 +230,12 @@ func interfaceGone(name string) bool {
 
 // Repair re-applies everything tailmux set up in the OS (interface
 // address, every route, the DNS configuration) and flushes the OS DNS
-// cache. The network watcher calls it after sleep and network changes;
-// `tailmux repair` calls it by hand.
-func (s *System) Repair(reason string) {
+// cache. `tailmux repair` and the lost-DNS check call it.
+func (s *System) Repair(reason string) { s.repair(reason, true) }
+
+// repair is Repair with the flush optional: a flush drops every cached
+// name on the machine, so the network watcher only flushes once per wake.
+func (s *System) repair(reason string, flush bool) {
 	s.mu.Lock()
 	dev, ifname := s.dev, s.ifname
 	if dev == nil {
@@ -254,14 +257,16 @@ func (s *System) Repair(reason string) {
 	}
 	s.reconcileLocked(true)
 	s.mu.Unlock()
-	s.os.flushDNS()
+	if flush {
+		s.os.flushDNS()
+	}
 }
 
 // watchNetwork notices the two events that leave the OS side stale: the
 // machine sleeping (the wall clock jumps; Go's monotonic clock doesn't
 // advance during sleep on macOS) and the network changing under us (new
-// Wi-Fi, new address). It also checks every few minutes that routes and
-// DNS are still in place.
+// Wi-Fi, new address). It also checks every few minutes that DNS is still
+// in place.
 func (s *System) watchNetwork(ctx context.Context) {
 	const tick = 5 * time.Second
 	t := time.NewTicker(tick)
@@ -275,10 +280,10 @@ func (s *System) watchNetwork(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-again:
-			// Once tailnets have reconnected, flush again so no failure
-			// cached in the meantime survives.
+			// Once tailnets have reconnected after sleep, flush so no
+			// failure cached in the meantime survives.
 			again = nil
-			s.Repair("")
+			s.repair("", true)
 		case <-t.C:
 			now := time.Now().Round(0)
 			slept := now.Sub(last) > 6*tick
@@ -289,12 +294,11 @@ func (s *System) watchNetwork(ctx context.Context) {
 			case interfaceGone(ifname):
 				s.Repair("")
 			case slept:
-				s.Repair("woke from sleep")
+				s.repair("woke from sleep", false)
 				again = time.After(20 * time.Second)
 			case nfp != fp:
 				time.Sleep(2 * time.Second) // let the new network settle
-				s.Repair("network changed")
-				again = time.After(20 * time.Second)
+				s.repair("network changed", false)
 			case time.Since(lastCheck) > 5*time.Minute:
 				lastCheck = time.Now()
 				s.check()
@@ -315,7 +319,7 @@ func (s *System) check() {
 		s.Repair("")
 		return
 	}
-	s.reconcile(true)
+	s.reconcile(false)
 }
 
 // netFingerprint summarizes the machine's other interfaces and their
