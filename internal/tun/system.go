@@ -15,6 +15,7 @@ import (
 	"time"
 
 	wgtun "github.com/tailscale/wireguard-go/tun"
+	"tailscale.com/net/netmon"
 
 	"github.com/GrowlyX/tailmux/internal/mux"
 )
@@ -322,21 +323,27 @@ func (s *System) check() {
 	s.reconcile(false)
 }
 
-// netFingerprint summarizes the machine's other interfaces and their
-// addresses; it changes when the network does.
+// netFingerprint summarizes the default-route interface and its
+// addresses; it changes when the network does. Other interfaces (VM
+// bridges, AWDL, other tunnels) come and go on their own, and link-local
+// addresses say nothing about the network.
 func netFingerprint(skip string) string {
-	ifs, _ := net.Interfaces()
-	var parts []string
-	for _, ifc := range ifs {
-		if ifc.Name == skip || ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, _ := ifc.Addrs()
-		for _, a := range addrs {
-			parts = append(parts, ifc.Name+"="+a.String())
+	name, err := netmon.DefaultRouteInterface()
+	if err != nil || name == skip {
+		return ""
+	}
+	ifc, err := net.InterfaceByName(name)
+	if err != nil {
+		return ""
+	}
+	addrs, _ := ifc.Addrs()
+	parts := []string{name}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLinkLocalUnicast() {
+			parts = append(parts, n.String())
 		}
 	}
-	slices.Sort(parts)
+	slices.Sort(parts[1:])
 	return strings.Join(parts, ",")
 }
 
