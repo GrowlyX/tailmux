@@ -213,8 +213,12 @@ func (d darwinOS) setDNS(ifname string, domains, searchDomains []string, server 
 		if err == nil && !bytes.HasPrefix(cur, []byte(resolverMarker)) {
 			return false, fmt.Errorf("DNS search resolver %s is not owned by tailmux", path)
 		}
-		if err := os.WriteFile(path, searchBody, 0o644); err != nil {
-			return false, err
+		// Rewriting an identical file still makes configd announce a
+		// network change to every app, so only write what differs.
+		if !bytes.Equal(cur, searchBody) {
+			if err := os.WriteFile(path, searchBody, 0o644); err != nil {
+				return false, err
+			}
 		}
 		want[searchResolverFile] = true
 	}
@@ -226,8 +230,8 @@ func (d darwinOS) setDNS(ifname string, domains, searchDomains []string, server 
 		}
 		want[dom] = true
 		path := filepath.Join(resolverDir, dom)
-		if cur, err := os.ReadFile(path); err == nil && !bytes.HasPrefix(cur, []byte(resolverMarker)) {
-			continue // someone else's file; leave it alone
+		if cur, err := os.ReadFile(path); err == nil && (bytes.Equal(cur, body) || !bytes.HasPrefix(cur, []byte(resolverMarker))) {
+			continue // unchanged, or someone else's file to leave alone
 		}
 		if err := os.WriteFile(path, body, 0o644); err != nil {
 			return false, err

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/GrowlyX/tailmux/internal/mux"
 )
@@ -387,5 +388,46 @@ destination: default
 	}
 	if _, ok := parseRouteGet("-inet", "   route to: default\n  interface: ppp0\n"); ok {
 		t.Fatal("route without a gateway accepted")
+	}
+}
+
+func TestDarwinSetDNSSkipsUnchangedFiles(t *testing.T) {
+	old, oldRC := resolverDir, resolvConfPath
+	resolverDir = t.TempDir()
+	resolvConfPath = filepath.Join(t.TempDir(), "resolv.conf")
+	t.Cleanup(func() { resolverDir, resolvConfPath = old, oldRC })
+	useFakeDynamicStore(t)
+
+	d := darwinOS{}
+	server := netip.MustParseAddr("198.18.0.53")
+	domains := []string{"home", "work"}
+	search := []string{"work", "home"}
+	if ok, err := d.setDNS("utun9", domains, search, server); !ok || err != nil {
+		t.Fatalf("initial setDNS = %v, %v", ok, err)
+	}
+
+	past := time.Date(2020, 1, 2, 3, 4, 5, 0, time.UTC)
+	files := []string{
+		filepath.Join(resolverDir, searchResolverFile),
+		filepath.Join(resolverDir, "home"),
+		filepath.Join(resolverDir, "work"),
+	}
+	for _, f := range files {
+		if err := os.Chtimes(f, past, past); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if ok, err := d.setDNS("utun9", domains, search, server); !ok || err != nil {
+		t.Fatalf("repeat setDNS = %v, %v", ok, err)
+	}
+	for _, f := range files {
+		fi, err := os.Stat(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !fi.ModTime().Equal(past) {
+			t.Fatalf("unchanged resolver file %s was rewritten (mtime=%v, want %v)", filepath.Base(f), fi.ModTime(), past)
+		}
 	}
 }

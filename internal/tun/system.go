@@ -15,6 +15,7 @@ import (
 	"time"
 
 	wgtun "github.com/tailscale/wireguard-go/tun"
+	"tailscale.com/net/netmon"
 
 	"github.com/GrowlyX/tailmux/internal/mux"
 )
@@ -93,9 +94,9 @@ func Start(ctx context.Context, m *mux.Mux, cfg *mux.Config) (*System, error) {
 	go s.run(ctx, eng)
 	m.OnChange(func() {
 		s.requestPrune()
-		s.reconcile(false)
+		s.reconcile(false, false)
 	})
-	s.reconcile(false)
+	s.reconcile(false, false)
 	// The tailnets may have connected before the listener above was
 	// registered: check what fakeip.json brought back now, too.
 	s.requestPrune()
@@ -206,7 +207,7 @@ func (s *System) run(ctx context.Context, eng *Engine) {
 			}
 			log.Printf("tun: recreate: %v", err)
 		}
-		s.reconcile(true)
+		s.reconcile(true, true)
 		s.os.flushDNS()
 		log.Printf("tun      %s  (replaces %s)", s.Interface(), old)
 	}
@@ -230,9 +231,12 @@ func interfaceGone(name string) bool {
 
 // Repair re-applies everything tailmux set up in the OS (interface
 // address, every route, the DNS configuration) and flushes the OS DNS
-// cache. The network watcher calls it after sleep and network changes;
-// `tailmux repair` calls it by hand.
-func (s *System) Repair(reason string) {
+// cache. `tailmux repair` and the lost-DNS check call it.
+func (s *System) Repair(reason string) { s.repair(reason, true) }
+
+// repair is Repair with the flush optional: a flush drops every cached
+// name on the machine, so the network watcher only flushes once per wake.
+func (s *System) repair(reason string, flush bool) {
 	s.mu.Lock()
 	dev, ifname := s.dev, s.ifname
 	if dev == nil {
@@ -252,9 +256,11 @@ func (s *System) Repair(reason string) {
 	if err := s.os.up(ifname, s.fake.Gateway(), s.fake.Prefix(), s.cfg.TUN.MTU); err != nil {
 		log.Printf("tun: re-configure %s: %v", ifname, err)
 	}
-	s.reconcileLocked(true)
+	s.reconcileLocked(true, true)
 	s.mu.Unlock()
-	s.os.flushDNS()
+	if flush {
+		s.os.flushDNS()
+	}
 }
 
 // watchNetwork notices the two events that leave the OS side stale: the
@@ -275,10 +281,10 @@ func (s *System) watchNetwork(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-again:
-			// Once tailnets have reconnected, flush again so no failure
-			// cached in the meantime survives.
+			// Once tailnets have reconnected after sleep, flush so no
+			// failure cached in the meantime survives.
 			again = nil
-			s.Repair("")
+			s.repair("", true)
 		case <-t.C:
 			now := time.Now().Round(0)
 			slept := now.Sub(last) > 6*tick
@@ -289,12 +295,11 @@ func (s *System) watchNetwork(ctx context.Context) {
 			case interfaceGone(ifname):
 				s.Repair("")
 			case slept:
-				s.Repair("woke from sleep")
+				s.repair("woke from sleep", false)
 				again = time.After(20 * time.Second)
 			case nfp != fp:
 				time.Sleep(2 * time.Second) // let the new network settle
-				s.Repair("network changed")
-				again = time.After(20 * time.Second)
+				s.repair("network changed", false)
 			case time.Since(lastCheck) > 5*time.Minute:
 				lastCheck = time.Now()
 				s.check()
@@ -304,7 +309,8 @@ func (s *System) watchNetwork(ctx context.Context) {
 	}
 }
 
-// check is the cheap periodic version of Repair: it only rewrites DNS
+// check is the cheap periodic version of Repair: it re-applies routes
+// (in case another VPN or the OS dropped them) and only rewrites DNS
 // and flushes when the OS lost the configuration.
 func (s *System) check() {
 	s.mu.Lock()
@@ -315,24 +321,30 @@ func (s *System) check() {
 		s.Repair("")
 		return
 	}
-	s.reconcile(true)
+	s.reconcile(true, false)
 }
 
-// netFingerprint summarizes the machine's other interfaces and their
-// addresses; it changes when the network does.
+// netFingerprint summarizes the default-route interface and its
+// addresses; it changes when the network does. Other interfaces (VM
+// bridges, AWDL, other tunnels) come and go on their own, and link-local
+// addresses say nothing about the network.
 func netFingerprint(skip string) string {
-	ifs, _ := net.Interfaces()
-	var parts []string
-	for _, ifc := range ifs {
-		if ifc.Name == skip || ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, _ := ifc.Addrs()
-		for _, a := range addrs {
-			parts = append(parts, ifc.Name+"="+a.String())
+	name, err := netmon.DefaultRouteInterface()
+	if err != nil || name == skip {
+		return ""
+	}
+	ifc, err := net.InterfaceByName(name)
+	if err != nil {
+		return ""
+	}
+	addrs, _ := ifc.Addrs()
+	parts := []string{name}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && !n.IP.IsLinkLocalUnicast() {
+			parts = append(parts, n.String())
 		}
 	}
-	slices.Sort(parts)
+	slices.Sort(parts[1:])
 	return strings.Join(parts, ",")
 }
 
@@ -419,9 +431,6 @@ func (s *System) publishState() {
 	s.stateNow.Store(&systemState{ifname: s.ifname, dnsActive: s.dnsActive, exit: s.exit})
 }
 
-// reconcile makes the OS routes and DNS domains match what the running
-// tailnets claim. With force it re-applies routes and DNS even where it
-// believes they are already in place, in case the OS dropped them.
 // routed reports whether ip is inside a route sent into the TUN now.
 func (s *System) routed(ip netip.Addr) bool {
 	rs := s.routedNow.Load()
@@ -436,18 +445,22 @@ func (s *System) publishRoutes() {
 	s.routedNow.Store(&rs)
 }
 
-func (s *System) reconcile(force bool) {
+// reconcile makes the OS routes and DNS domains match what the running
+// tailnets claim. With forceRoutes it re-applies routes even where it
+// believes they are already in place, in case the OS dropped them;
+// forceDNS does the same for DNS.
+func (s *System) reconcile(forceRoutes, forceDNS bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.reconcileLocked(force)
+	s.reconcileLocked(forceRoutes, forceDNS)
 }
 
-func (s *System) reconcileLocked(force bool) {
+func (s *System) reconcileLocked(forceRoutes, forceDNS bool) {
 	if s.dev == nil {
 		return
 	}
 	ifname := s.ifname
-	if force {
+	if forceRoutes {
 		clear(s.skipped) // local networks may have changed
 	}
 	r := s.m.Router()
@@ -491,7 +504,7 @@ func (s *System) reconcileLocked(force bool) {
 		}
 	}
 	for p := range want {
-		if force || !s.routes[p] {
+		if forceRoutes || !s.routes[p] {
 			if err := s.os.addRoute(ifname, p); err != nil {
 				log.Printf("tun: add route %s: %v", p, err)
 				continue
@@ -505,7 +518,7 @@ func (s *System) reconcileLocked(force bool) {
 	// when a tailnet overrides local DNS: rootDomain asks the OS to send
 	// every name here, where supported.
 	exit := s.m.ExitNode() != nil
-	if force || exit != s.exit {
+	if forceRoutes || exit != s.exit {
 		if err := s.os.setExit(ifname, exit); err != nil {
 			log.Printf("tun: exit node routes: %v", err)
 		} else if exit != s.exit {
@@ -517,7 +530,7 @@ func (s *System) reconcileLocked(force bool) {
 	if s.m.TakesAllDNS() {
 		domains = append(slices.Clone(domains), rootDomain)
 	}
-	if s.cfg.TUN.NoDNS || (!force && slices.Equal(domains, s.domains) && slices.Equal(searchDomains, s.searchDomains)) {
+	if s.cfg.TUN.NoDNS || (!forceDNS && slices.Equal(domains, s.domains) && slices.Equal(searchDomains, s.searchDomains)) {
 		return
 	}
 	// On before the OS sends every name here; off once it doesn't.

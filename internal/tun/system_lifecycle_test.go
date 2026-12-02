@@ -117,8 +117,8 @@ func TestRetiredDeviceCannotRepairReusedInterface(t *testing.T) {
 		t.Fatal("failed device was not retired")
 	}
 	s.Repair("reused interface name")
-	s.reconcile(true) // tailnet updates also configure routes
-	s.check()         // and the periodic watcher does too
+	s.reconcile(true, true) // tailnet updates also configure routes
+	s.check()               // and the periodic watcher does too
 	s.cancel = func() {}
 	s.done = make(chan struct{})
 	close(s.done)
@@ -186,16 +186,16 @@ func TestReconcileSearchDomains(t *testing.T) {
 	// the sorted match domains have not changed.
 	s.searchDomains = []string{"alpha"}
 	s.cfg.TUN.NoDNS = true
-	s.reconcile(false)
+	s.reconcile(false, false)
 	if len(o.calls) != 0 {
 		t.Fatalf("no_dns configured DNS: %v", o.calls)
 	}
 	s.cfg.TUN.NoDNS = false
-	s.reconcile(false)
+	s.reconcile(false, false)
 	if len(o.calls) != 1 || o.calls[0] != "DNS" || len(s.searchDomains) != 0 || o.flushes != 1 {
 		t.Fatalf("search list not updated: calls=%v search=%v flushes=%d", o.calls, s.searchDomains, o.flushes)
 	}
-	s.reconcile(false)
+	s.reconcile(false, false)
 	if len(o.calls) != 1 || o.flushes != 1 {
 		t.Fatal("unchanged DNS configuration rewritten")
 	}
@@ -203,6 +203,49 @@ func TestReconcileSearchDomains(t *testing.T) {
 	s.check()
 	if len(o.calls) != 3 || o.calls[1] != "up" || o.calls[2] != "DNS" || o.flushes != 2 {
 		t.Fatalf("lost DNS not repaired and flushed: calls=%v flushes=%d", o.calls, o.flushes)
+	}
+	s.dev.Close()
+}
+
+func TestCheckRestoresRoutesWithoutRewritingDNS(t *testing.T) {
+	o := &recordingOS{}
+	s := lifecycleSystem(t, o)
+	s.cfg.TUN.CGNAT = true
+	s.dev = &systemDevice{Device: &countedDevice{}, system: s}
+
+	s.reconcile(false, false)
+	o.calls, o.flushes = nil, 0
+
+	// When DNS is still intact, the periodic check must re-apply routes
+	// (recovering routes dropped by another VPN or the OS) without
+	// rewriting DNS or flushing the DNS cache.
+	s.check()
+	addCount := 0
+	for _, c := range o.calls {
+		switch c {
+		case "add route":
+			addCount++
+		case "DNS":
+			t.Fatalf("check rewrote unchanged DNS: calls=%v", o.calls)
+		}
+	}
+	if addCount < 2 {
+		t.Fatalf("check did not re-apply routes: calls=%v", o.calls)
+	}
+	if o.flushes != 0 {
+		t.Fatalf("check flushed DNS while intact: flushes=%d", o.flushes)
+	}
+
+	// Non-flushing repair (sleep/network change) re-applies everything
+	// without flushing; Repair flushes.
+	o.calls, o.flushes = nil, 0
+	s.repair("network changed", false)
+	if o.flushes != 0 {
+		t.Fatalf("repair(flush=false) flushed DNS: flushes=%d", o.flushes)
+	}
+	s.Repair("manual")
+	if o.flushes != 1 {
+		t.Fatalf("Repair did not flush DNS: flushes=%d", o.flushes)
 	}
 	s.dev.Close()
 }
@@ -229,7 +272,7 @@ func TestStatusFollowsDNSAndDeviceClose(t *testing.T) {
 	s := lifecycleSystem(t, &recordingOS{})
 	dev := &systemDevice{Device: tuntest.NewChannelTUN().TUN(), system: s}
 	s.dev = dev
-	s.reconcile(true)
+	s.reconcile(true, true)
 	if !s.DNSActive() || s.Interface() != s.ifname {
 		t.Fatalf("after DNS set: dns=%v interface=%q, want true %q", s.DNSActive(), s.Interface(), s.ifname)
 	}
