@@ -111,17 +111,15 @@ restarted, move the backup back by hand:
 ## Sleep, wake and changing networks
 
 After the Mac wakes up or the network changes (new Wi-Fi, new address),
-tailmux does three things:
-
-- re-applies its routes and DNS configuration;
-- re-checks which subnets overlap your current LAN;
-- flushes the OS DNS cache, once right away and again 20 seconds later, after
-  the tailnets have reconnected.
+tailmux re-applies its routes and DNS configuration and re-checks which
+subnets overlap your current LAN. After waking from sleep, it also flushes
+the OS DNS cache 20 seconds later, once the tailnets have reconnected.
 
 A tailnet that's reconnecting keeps its names and routes in the meantime.
 Lookups get a "try again" answer rather than a cached "doesn't exist".
 
-If anything ever looks stale, `tailmux repair` does the same by hand.
+If anything ever looks stale, `tailmux repair` re-applies everything and
+flushes the OS DNS cache right away.
 
 On Linux, tailmux's own sockets (fwmark `0x80000`) never use routes into
 `tailmux0`, through two rules at 5205 and 5206 (alongside `tailscaled`'s
