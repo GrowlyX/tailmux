@@ -164,7 +164,7 @@ func (f *Tailnet) Lock(t *testing.T, ctx context.Context) {
 // signer node.
 func (f *Tailnet) Sign(ctx context.Context, nodeKey, tlpub string) error {
 	var nk key.NodePublic
-	var rot key.NLPublic
+	var rot key.TLPublic
 	if err := nk.UnmarshalText([]byte(nodeKey)); err != nil {
 		return err
 	}
