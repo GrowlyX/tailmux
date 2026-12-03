@@ -35,8 +35,9 @@ type Tailnet struct {
 	traffic  traffic
 	disabled atomic.Bool
 
-	startMu sync.Mutex // serializes initialization and cleanup
-	started bool       // tsnet cleans up its own failed Start
+	startMu   sync.Mutex // serializes initialization and cleanup
+	started   bool       // tsnet cleans up its own failed Start
+	refreshMu sync.Mutex // serializes refresh so stale snapshots cannot overwrite newer state
 
 	mu      sync.Mutex
 	snap    Snapshot
@@ -171,6 +172,15 @@ func (t *Tailnet) watch(ctx context.Context) {
 }
 
 func (t *Tailnet) refresh(ctx context.Context) {
+	t.refreshMu.Lock()
+	changed := t.refreshLocked(ctx)
+	t.refreshMu.Unlock()
+	if changed && t.onChange != nil {
+		t.onChange()
+	}
+}
+
+func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	st, err := t.lc.Status(ctx)
@@ -178,7 +188,7 @@ func (t *Tailnet) refresh(ctx context.Context) {
 		t.mu.Lock()
 		t.err = err.Error()
 		t.mu.Unlock()
-		return
+		return false
 	}
 	snap := Snapshot{Name: t.cfg.Name, Priority: t.priority, Running: st.BackendState == ipn.Running.String() && t.Enabled()}
 	// With Tailnet Lock on, a device nobody has signed yet is logged in
@@ -292,9 +302,7 @@ func (t *Tailnet) refresh(ctx context.Context) {
 	if snap.Running && st.Self != nil {
 		t.syncServe(ctx, strings.TrimSuffix(st.Self.DNSName, "."))
 	}
-	if changed && t.onChange != nil {
-		t.onChange()
-	}
+	return changed
 }
 
 // syncExitNode points the node's exit node preference at exitWant (or

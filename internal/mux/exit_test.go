@@ -2,18 +2,29 @@ package mux
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/GrowlyX/tailmux/internal/lab"
+	"tailscale.com/client/local"
+	"tailscale.com/ipn"
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/net/netns"
 	"tailscale.com/net/ping"
+	"tailscale.com/tailcfg"
+	"tailscale.com/types/key"
 )
 
 func TestExitNode(t *testing.T) {
@@ -229,5 +240,120 @@ func TestExitNodeOrder(t *testing.T) {
 	want := "nas:false se-sto:true us-nyc-1:true us-nyc-2:true"
 	if strings.Join(got, " ") != want {
 		t.Fatalf("got %v, want %s", got, want)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSetExitNodeRefreshSerialized(t *testing.T) {
+	var mu sync.Mutex
+	var exitID tailcfg.StableNodeID
+	var editCalls atomic.Int32
+	peerKey := key.NewNode().Public()
+
+	inDNS := make(chan struct{})
+	releaseDNS := make(chan struct{})
+	var blockedOnce sync.Once
+
+	jsonResp := func(v any) *http.Response {
+		b, err := json.Marshal(v)
+		if err != nil {
+			panic(err)
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(bytes.NewReader(b)),
+		}
+	}
+
+	lc := &local.Client{
+		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			switch r.URL.Path {
+			case "/localapi/v0/status":
+				mu.Lock()
+				id := exitID
+				mu.Unlock()
+				st := ipnstate.Status{
+					BackendState: ipn.Running.String(),
+					Peer: map[key.NodePublic]*ipnstate.PeerStatus{
+						peerKey: {
+							ID:             "exit-1",
+							DNSName:        "exit-b.bravo.example.ts.net.",
+							ExitNodeOption: true,
+						},
+					},
+				}
+				if id != "" {
+					st.ExitNodeStatus = &ipnstate.ExitNodeStatus{ID: id}
+				}
+				return jsonResp(st), nil
+			case "/localapi/v0/tka/status":
+				return jsonResp(struct{}{}), nil
+			case "/localapi/v0/dns-config":
+				blockedOnce.Do(func() {
+					close(inDNS)
+					<-releaseDNS
+				})
+				return jsonResp(struct{}{}), nil
+			case "/localapi/v0/prefs":
+				var mp ipn.MaskedPrefs
+				if err := json.NewDecoder(r.Body).Decode(&mp); err != nil {
+					return nil, err
+				}
+				editCalls.Add(1)
+				mu.Lock()
+				if mp.ExitNodeIDSet {
+					exitID = mp.ExitNodeID
+				}
+				mu.Unlock()
+				return jsonResp(ipn.Prefs{ExitNodeID: mp.ExitNodeID}), nil
+			default:
+				return &http.Response{StatusCode: http.StatusNotFound, Body: http.NoBody}, nil
+			}
+		}),
+	}
+
+	tn := &Tailnet{
+		cfg: TailnetConfig{Name: "bravo"},
+		lc:  lc,
+	}
+
+	ctx := t.Context()
+	// Start a background refresh that sees ExitNodeStatus == nil and stalls
+	// before applying its snapshot.
+	bgDone := make(chan struct{})
+	go func() {
+		defer close(bgDone)
+		tn.refresh(ctx)
+	}()
+	<-inDNS
+
+	// Concurrently set the exit node; with refresh serialized, setExitNode
+	// waits for the in-flight refresh instead of letting the stale snapshot
+	// later clear exitID and trigger a duplicate EditPrefs.
+	setDone := make(chan struct{})
+	go func() {
+		defer close(setDone)
+		tn.setExitNode(ctx, "exit-b.bravo.example.ts.net")
+	}()
+
+	select {
+	case <-setDone:
+		close(releaseDNS)
+		t.Fatal("setExitNode returned while a concurrent refresh was still in flight")
+	case <-time.After(25 * time.Millisecond):
+	}
+	close(releaseDNS)
+	<-bgDone
+	<-setDone
+
+	if ok, why := tn.exitReady(); !ok {
+		t.Fatalf("exitReady() = false (%s), want true", why)
+	}
+	if got := editCalls.Load(); got != 1 {
+		t.Fatalf("EditPrefs called %d times, want 1", got)
 	}
 }
