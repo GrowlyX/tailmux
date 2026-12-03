@@ -151,16 +151,65 @@ func runBrew(ctx context.Context, brew string, args ...string) error {
 		if err != nil {
 			return err
 		}
-		// sudo resets the environment, so brew's settings go through env.
-		argv := append([]string{"-u", u.Username, "-H", "--", "env"}, brewEnv...)
-		cmd = exec.CommandContext(ctx, "sudo", append(append(argv, brew), args...)...)
+		name, argv := brewAsUser(u, brew, args...)
+		cmd = exec.CommandContext(ctx, name, argv...)
 		cmd.Dir = u.HomeDir
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("brew %s: %v: %s", strings.Join(args, " "), err, lastLines(withoutSupportTier(string(out)), 6))
+		return fmt.Errorf("brew %s: %v: %s", strings.Join(args, " "), err, brewError(string(out)))
 	}
 	return nil
+}
+
+// brewAsUser is the command that runs brew as u from the root daemon.
+// sudo resets the environment, so brew's settings go through env. On
+// macOS, launchctl asuser moves it into u's session: from the daemon's
+// system session, Go can't verify TLS certificates, so `go build` in the
+// formula fails to download modules (x509: OSStatus -26276).
+func brewAsUser(u *user.User, brew string, args ...string) (string, []string) {
+	argv := append([]string{"-u", u.Username, "-H", "--", "env"}, brewEnv...)
+	argv = append(append(argv, brew), args...)
+	if runtime.GOOS == "darwin" {
+		return "launchctl", append([]string{"asuser", u.Uid, "sudo"}, argv...)
+	}
+	return "sudo", argv
+}
+
+const brewErrorPrefix = "Error:"
+
+// brewErrorEnds start the lines brew prints after an error's message:
+// its "where to report this" footer, warnings, and the next step.
+var brewErrorEnds = []string{"Do not report this issue", "These open issues", "If reporting this issue", "Warning:", "==>"}
+
+// brewError picks the reason out of brew's output: the Error: line and
+// the message lines under it. Brew prints a footer after it that would
+// otherwise fill the end of the output.
+func brewError(out string) string {
+	lines := strings.Split(out, "\n")
+	for i, line := range lines {
+		if !strings.HasPrefix(line, brewErrorPrefix) {
+			continue
+		}
+		end := i + 1
+		for end < len(lines) && !endsBrewError(lines[end]) {
+			end++
+		}
+		return strings.Join(lines[i:end], "\n")
+	}
+	return lastLines(withoutSupportTier(out), 6)
+}
+
+func endsBrewError(line string) bool {
+	if strings.TrimSpace(line) == "" {
+		return true
+	}
+	for _, p := range brewErrorEnds {
+		if strings.HasPrefix(line, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // brewSupportTier matches the first line of the notice Homebrew prints on
