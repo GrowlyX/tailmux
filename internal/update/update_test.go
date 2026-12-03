@@ -13,8 +13,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/user"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 )
@@ -246,5 +248,61 @@ Read the above document before opening any issues or PRs.
 	plain := "Error: no notice\n"
 	if got := withoutSupportTier(plain); got != plain {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestBrewErrorKeepsErrorLineBeforeFooter(t *testing.T) {
+	out := `==> Upgrading growlyx/tap/tailmux
+Error: growlyx/tap/tailmux: An exception occurred within a child process:
+  RuntimeError: Will not overwrite /opt/homebrew/Cellar/tailmux/1.9.1/share/tailmux/config.example.json
+Do not report this issue to Homebrew/brew or Homebrew/homebrew-core!
+These open issues may also help:
+  https://github.com/growlyx/homebrew-tap/issues
+If reporting this issue please do so at (not Homebrew/* repositories):
+  https://github.com/growlyx/homebrew-tap/issues
+
+Warning: Your Homebrew installation is managed by Nix.
+Homebrew does not support Nix-managed installations.
+`
+	want := `Error: growlyx/tap/tailmux: An exception occurred within a child process:
+  RuntimeError: Will not overwrite /opt/homebrew/Cellar/tailmux/1.9.1/share/tailmux/config.example.json`
+	if got := brewError(out); got != want {
+		t.Errorf("got %q", got)
+	}
+	download := `==> Fetching growlyx/tap/tailmux
+Error: tailmux: Failed to download resource "tailmux"
+Download failed: https://example.com/tailmux.tar.gz
+==> Cleanup
+`
+	if got := brewError(download); got != "Error: tailmux: Failed to download resource \"tailmux\"\nDownload failed: https://example.com/tailmux.tar.gz" {
+		t.Errorf("download: got %q", got)
+	}
+	checksum := `Error: tailmux: SHA256 mismatch
+Expected: aaaa
+  Actual: bbbb
+    File: /Users/x/Library/Caches/Homebrew/downloads/tailmux.tar.gz
+To retry an incomplete download, remove the file above.
+
+Warning: Your Homebrew installation is managed by Nix.
+`
+	if got := brewError(checksum); got != strings.TrimSpace(strings.SplitN(checksum, "\n\n", 2)[0]) {
+		t.Errorf("checksum: got %q", got)
+	}
+	if got := brewError("a\nb\n"); got != "a\nb" {
+		t.Errorf("without an Error: line, got %q", got)
+	}
+}
+
+func TestBrewAsUserJoinsUserSessionOnMacOS(t *testing.T) {
+	u := &user.User{Uid: "501", Username: "alice"}
+	name, argv := brewAsUser(u, "/opt/homebrew/bin/brew", "upgrade", Formula)
+	got := strings.Join(append([]string{name}, argv...), " ")
+	sudo := "sudo -u alice -H -- env " + strings.Join(brewEnv, " ") + " /opt/homebrew/bin/brew upgrade " + Formula
+	want := sudo
+	if runtime.GOOS == "darwin" {
+		want = "launchctl asuser 501 " + sudo
+	}
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
