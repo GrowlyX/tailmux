@@ -38,6 +38,8 @@ struct TailnetStatus: Decodable, Identifiable {
     /// logged in, but the tailnet's devices ignore it.
     var needsSignature: Bool { lock.map { $0.enabled && !$0.signed } ?? false }
     var running: Bool { enabled && state == "Running" && !needsSignature }
+    /// Why the tailnet stopped itself, or why its status can't be read.
+    var problem: String? { (error ?? "").isEmpty ? nil : error }
 }
 
 struct LockStatus: Decodable {

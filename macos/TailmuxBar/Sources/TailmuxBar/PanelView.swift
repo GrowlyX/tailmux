@@ -232,6 +232,7 @@ struct TailnetRow: View {
         if !tailnet.enabled { return "Off" }
         if let u = tailnet.authUrl, !u.isEmpty { return "Needs login · click to sign in" }
         if tailnet.needsSignature { return "Needs signing · click to copy command" }
+        if tailnet.problem != nil { return "Error · hover for details" }
         switch tailnet.state {
         case "Running":
             var s = "\(tailnet.online)/\(tailnet.peers) online"
@@ -246,6 +247,7 @@ struct TailnetRow: View {
     private var detailColor: Color {
         if let u = tailnet.authUrl, !u.isEmpty, tailnet.enabled { return .orange }
         if tailnet.needsSignature, tailnet.enabled { return .orange }
+        if tailnet.problem != nil, tailnet.enabled { return .orange }
         return .secondary
     }
 
@@ -255,6 +257,7 @@ struct TailnetRow: View {
             lines.append("This tailnet uses Tailnet Lock. Its devices ignore this one until a signing device runs:")
             lines.append(cmd)
         }
+        if let e = tailnet.problem { lines.append(e) }
         if let ips = tailnet.selfIps, !ips.isEmpty { lines.append("this device: " + ips.joined(separator: ", ")) }
         lines += tailnet.routes ?? []
         if let s = store.stats[tailnet.name] {

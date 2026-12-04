@@ -12,13 +12,14 @@
   let isRunning = $derived(running(tailnet));
   let series = $derived(store.series(tailnet.name).slice(-40));
   let rate = $derived.by(() => { const r = store.rate(tailnet.name); return r.rx + r.tx; });
-  let needsLogin = $derived((Boolean(tailnet.auth_url) || needsSignature(tailnet)) && tailnet.enabled);
+  let needsLogin = $derived((Boolean(tailnet.auth_url) || needsSignature(tailnet) || Boolean(tailnet.error)) && tailnet.enabled);
 
   let help = $derived.by(() => {
     const lines = [tailnet.name + (tailnet.suffix ? ` (${tailnet.suffix})` : "")];
     if (needsSignature(tailnet) && tailnet.lock?.sign_command) {
       lines.push("This tailnet uses Tailnet Lock. Its devices ignore this one until a signing device runs:", tailnet.lock.sign_command);
     }
+    if (tailnet.error) lines.push(tailnet.error);
     if (tailnet.self_ips?.length) lines.push("this device: " + tailnet.self_ips.join(", "));
     lines.push(...(tailnet.routes ?? []));
     const s = store.stats[tailnet.name];

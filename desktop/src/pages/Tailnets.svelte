@@ -29,7 +29,7 @@
     manager.error = null;
   }
   function stateColor(t: (typeof store.tailnets)[number]) {
-    if ((t.auth_url || needsSignature(t)) && t.enabled) return "var(--orange)";
+    if ((t.auth_url || needsSignature(t) || t.error) && t.enabled) return "var(--orange)";
     return running(t) ? "var(--green)" : "var(--fg-2)";
   }
 </script>
@@ -91,6 +91,9 @@
               <button class="btn" onclick={() => manager.copy(t.lock!.sign_command!)}>Copy</button>
             </div>
           </div>
+        {/if}
+        {#if t.error && t.enabled}
+          <div class="lock-note selectable">{t.error}</div>
         {/if}
         {#if t.routes?.length}
           <div class="routes mono secondary">{t.routes.join("   ")}</div>

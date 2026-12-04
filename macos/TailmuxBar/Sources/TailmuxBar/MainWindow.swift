@@ -312,6 +312,9 @@ struct TailnetCard: View {
                     }
                 }
             }
+            if tailnet.enabled, let e = tailnet.problem {
+                Text(e).font(.system(size: 12)).foregroundStyle(.orange).textSelection(.enabled)
+            }
             if let routes = tailnet.routes, !routes.isEmpty {
                 Text(routes.joined(separator: "   "))
                     .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
@@ -326,6 +329,7 @@ struct TailnetCard: View {
         if !tailnet.enabled { return "Off" }
         if let u = tailnet.authUrl, !u.isEmpty { return "Needs login" }
         if tailnet.needsSignature { return "Needs signing" }
+        if tailnet.problem != nil { return "Error" }
         switch tailnet.state {
         case "Running": return "Connected"
         case "Starting", "NoState", nil, "": return "Connecting…"
@@ -336,6 +340,7 @@ struct TailnetCard: View {
     private var stateColor: Color {
         if let u = tailnet.authUrl, !u.isEmpty, tailnet.enabled { return .orange }
         if tailnet.needsSignature, tailnet.enabled { return .orange }
+        if tailnet.problem != nil, tailnet.enabled { return .orange }
         return tailnet.running ? .green : .secondary
     }
 }
