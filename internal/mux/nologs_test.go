@@ -108,4 +108,19 @@ func TestNoLogsFromOtherControl(t *testing.T) {
 	if st := m.get("head").Status(); st.Error != "" {
 		t.Errorf("head error = %q, want none", st.Error)
 	}
+
+	// Once the cause is gone and the tailnet is back up through a fresh
+	// login (not the switch), the old reason goes away.
+	resetNoLogs()
+	work.Control.DefaultNodeCapabilities = nil
+	if err := m.get("work").logout(ctx); err != nil {
+		t.Fatal(err)
+	}
+	lab.Eventually(t, "work running again without the error", time.Minute, func() error {
+		st := m.get("work").Status()
+		if st.State != ipn.Running.String() || st.Error != "" {
+			return fmt.Errorf("state %q, error %q", st.State, st.Error)
+		}
+		return nil
+	})
 }

@@ -153,6 +153,13 @@ func (t *Tailnet) watch(ctx context.Context) {
 				if n.BrowseToURL != nil && *n.BrowseToURL != "" {
 					t.logf("login required: %s", *n.BrowseToURL)
 				}
+				if n.State != nil && *n.State == ipn.Running {
+					// Came back up. The bus reports every transition,
+					// which a poll of the status can miss.
+					t.mu.Lock()
+					t.stopErr = ""
+					t.mu.Unlock()
+				}
 				if n.ErrMessage != nil && *n.ErrMessage != "" {
 					// The backend repeats it on every netmap.
 					msg := explainErrMessage(*n.ErrMessage)
@@ -297,9 +304,6 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 	}
 	changed := !snapEqual(t.snap, snap)
 	t.snap = snap
-	if st.BackendState == ipn.Running.String() && t.state != st.BackendState {
-		t.stopErr = "" // came back up
-	}
 	t.state = st.BackendState
 	t.authURL = st.AuthURL
 	t.selfIPs = st.TailscaleIPs
