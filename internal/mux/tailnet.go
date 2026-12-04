@@ -45,6 +45,10 @@ type Tailnet struct {
 	authURL string
 	selfIPs []netip.Addr
 	err     string
+	// stopErr is why the backend last stopped itself (an IPN ErrMessage,
+	// such as a tailnet that requires logging), explained for people.
+	// Cleared when the tailnet comes back up or is switched.
+	stopErr string
 	// split-DNS domain -> resolver addresses, for names we resolve
 	// ourselves; globalResolvers holds the OverrideDNS nameservers
 	splitRes map[string][]netip.AddrPort
@@ -149,6 +153,24 @@ func (t *Tailnet) watch(ctx context.Context) {
 				if n.BrowseToURL != nil && *n.BrowseToURL != "" {
 					t.logf("login required: %s", *n.BrowseToURL)
 				}
+				if n.State != nil && *n.State == ipn.Running {
+					// Came back up. The bus reports every transition,
+					// which a poll of the status can miss.
+					t.mu.Lock()
+					t.stopErr = ""
+					t.mu.Unlock()
+				}
+				if n.ErrMessage != nil && *n.ErrMessage != "" {
+					// The backend repeats it on every netmap.
+					msg := explainErrMessage(*n.ErrMessage)
+					t.mu.Lock()
+					fresh := msg != t.stopErr
+					t.stopErr = msg
+					t.mu.Unlock()
+					if fresh {
+						t.logf("stopped: %s", msg)
+					}
+				}
 				select {
 				case kick <- struct{}{}:
 				default:
@@ -190,6 +212,7 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 		t.mu.Unlock()
 		return false
 	}
+	noteNoLogsFromControl()
 	snap := Snapshot{Name: t.cfg.Name, Priority: t.priority, Running: st.BackendState == ipn.Running.String() && t.Enabled()}
 	// With Tailnet Lock on, a device nobody has signed yet is logged in
 	// and "Running", but every other device drops its traffic. Don't claim
@@ -444,6 +467,9 @@ func (t *Tailnet) Enabled() bool { return !t.disabled.Load() }
 
 func (t *Tailnet) setEnabled(ctx context.Context, on bool) error {
 	t.disabled.Store(!on)
+	t.mu.Lock()
+	t.stopErr = "" // if it stops again, the backend says why again
+	t.mu.Unlock()
 	if t.lc != nil {
 		if _, err := t.lc.EditPrefs(ctx, &ipn.MaskedPrefs{
 			Prefs:          ipn.Prefs{WantRunning: on},
@@ -718,6 +744,11 @@ func (t *Tailnet) Status() TailnetStatus {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s := TailnetStatus{Name: t.cfg.Name, Enabled: t.Enabled(), State: t.state, AuthURL: t.authURL, Suffix: t.snap.Suffix, SplitDNS: t.snap.SplitDNS, Error: t.err, Lock: t.lock, ServeError: t.serveErr}
+	if s.Error == "" {
+		// The backend can say Running for a while after it has decided
+		// to stop, so show this whatever the state.
+		s.Error = t.stopErr
+	}
 	for _, ip := range t.selfIPs {
 		s.SelfIPs = append(s.SelfIPs, ip.String())
 	}

@@ -42,6 +42,7 @@ export function detail(t: TailnetStatus): string {
   if (!t.enabled) return "Off";
   if (t.auth_url) return "Needs login · click to sign in";
   if (needsSignature(t)) return "Needs signing · click to copy command";
+  if (t.error) return "Error · hover for details";
   switch (t.state) {
     case "Running": {
       let s = `${t.online}/${t.peers} online`;
@@ -64,6 +65,7 @@ export function stateWord(t: TailnetStatus): string {
   if (!t.enabled) return "Off";
   if (t.auth_url) return "Needs login";
   if (needsSignature(t)) return "Needs signing";
+  if (t.error) return "Error";
   switch (t.state) {
     case "Running":
       return "Connected";
