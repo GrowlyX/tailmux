@@ -49,6 +49,9 @@ type Tailnet struct {
 	// such as a tailnet that requires logging), explained for people.
 	// Cleared when the tailnet comes back up or is switched.
 	stopErr string
+	// lastErr is the last IPN ErrMessage seen, stopping or not, so
+	// repeats aren't logged again.
+	lastErr string
 	// split-DNS domain -> resolver addresses, for names we resolve
 	// ourselves; globalResolvers holds the OverrideDNS nameservers
 	splitRes map[string][]netip.AddrPort
@@ -145,6 +148,9 @@ func (t *Tailnet) watch(ctx context.Context) {
 				time.Sleep(time.Second)
 				continue
 			}
+			// The backend state as of the latest Notify. The bus sends every
+			// transition, starting with the current state.
+			var state ipn.State
 			for {
 				n, err := w.Next()
 				if err != nil {
@@ -153,22 +159,33 @@ func (t *Tailnet) watch(ctx context.Context) {
 				if n.BrowseToURL != nil && *n.BrowseToURL != "" {
 					t.logf("login required: %s", *n.BrowseToURL)
 				}
+				if n.State != nil {
+					state = *n.State
+				}
 				if n.State != nil && *n.State == ipn.Running {
 					// Came back up. The bus reports every transition,
 					// which a poll of the status can miss.
 					t.mu.Lock()
-					t.stopErr = ""
+					t.stopErr, t.lastErr = "", ""
 					t.mu.Unlock()
 				}
 				if n.ErrMessage != nil && *n.ErrMessage != "" {
 					// The backend repeats it on every netmap.
 					msg := explainErrMessage(*n.ErrMessage)
 					t.mu.Lock()
-					fresh := msg != t.stopErr
-					t.stopErr = msg
+					stops := errStopsTailnet(&n, state)
+					fresh := msg != t.lastErr
+					t.lastErr = msg
+					if stops {
+						t.stopErr = msg
+					}
 					t.mu.Unlock()
-					if fresh {
+					switch {
+					case !fresh:
+					case stops:
 						t.logf("stopped: %s", msg)
+					default:
+						t.logf("error: %s", msg)
 					}
 				}
 				select {
@@ -432,6 +449,17 @@ func snapEqual(a, b Snapshot) bool {
 	return fmt.Sprintf("%v", a) == fmt.Sprintf("%v", b)
 }
 
+// errStopsTailnet reports whether an IPN ErrMessage in n comes with the
+// backend stopping, so it explains why the tailnet is down. The backend
+// also sends ErrMessages while it keeps running (some control errors, a
+// watcher falling behind); those mustn't mark a running tailnet as failed.
+func errStopsTailnet(n *ipn.Notify, state ipn.State) bool {
+	if n.Prefs != nil && n.Prefs.Valid() && !n.Prefs.WantRunning() {
+		return true // e.g. a tailnet that requires logging, in no-logs mode
+	}
+	return state != ipn.Running
+}
+
 func (t *Tailnet) Snapshot() Snapshot {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -468,7 +496,7 @@ func (t *Tailnet) Enabled() bool { return !t.disabled.Load() }
 func (t *Tailnet) setEnabled(ctx context.Context, on bool) error {
 	t.disabled.Store(!on)
 	t.mu.Lock()
-	t.stopErr = "" // if it stops again, the backend says why again
+	t.stopErr, t.lastErr = "", "" // if it stops again, the backend says why again
 	t.mu.Unlock()
 	if t.lc != nil {
 		if _, err := t.lc.EditPrefs(ctx, &ipn.MaskedPrefs{
