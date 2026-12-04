@@ -297,14 +297,14 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 	}
 	changed := !snapEqual(t.snap, snap)
 	t.snap = snap
+	if st.BackendState == ipn.Running.String() && t.state != st.BackendState {
+		t.stopErr = "" // came back up
+	}
 	t.state = st.BackendState
 	t.authURL = st.AuthURL
 	t.selfIPs = st.TailscaleIPs
 	t.splitRes = splitRes
 	t.err = ""
-	if st.BackendState == ipn.Running.String() && t.state != st.BackendState {
-		t.stopErr = "" // came back up
-	}
 	if lock.needsSignature() && !t.lock.needsSignature() {
 		t.logf("Tailnet Lock: this device needs a signature; on a signing device run: %s", lock.SignCommand)
 	}
