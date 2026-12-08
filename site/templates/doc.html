@@ -1,0 +1,16 @@
+{{template "head" .}}
+<div class="docs">
+<aside class="side">
+  <p class="side-h">Docs</p>
+  <ul>
+  {{$cur := .Doc.Slug}}{{range .Site.Docs}}<li><a href="{{$.Base}}docs/{{.Slug}}/"{{if eq .Slug $cur}} aria-current="page"{{end}}>{{.NavTitle}}</a></li>
+  {{end}}</ul>
+  <p class="side-repo">Free, open source (BSD-3)<br><a href="https://github.com/GrowlyX/tailmux">github.com/GrowlyX/tailmux</a></p>
+</aside>
+<main class="prose">
+  <h1>{{.Doc.Title}}</h1>
+  {{.Doc.Body}}
+  <p class="edit"><a href="https://github.com/GrowlyX/tailmux/blob/main/{{.Doc.Source}}">Edit this page on GitHub</a> · <a href="{{.Base}}docs/{{.Doc.Slug}}.md">Markdown</a></p>
+</main>
+</div>
+{{template "foot" .}}

@@ -1,0 +1,42 @@
+{{define "head"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}}</title>
+{{with .Description}}<meta name="description" content="{{.}}">{{end}}
+{{if .NoIndex}}<meta name="robots" content="noindex">{{else}}<link rel="canonical" href="{{.Canonical}}">{{end}}
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="tailmux">
+<meta property="og:title" content="{{.Title}}">
+{{with .Description}}<meta property="og:description" content="{{.}}">{{end}}
+<meta property="og:url" content="{{.Canonical}}">
+<meta property="og:image" content="{{.Site.SiteURL}}og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="581">
+<meta property="og:image:alt" content="tailmux: be on all your tailnets at once">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Cg fill='%232e3035'%3E%3Ccircle cx='5' cy='5' r='4'/%3E%3Ccircle cx='15' cy='5' r='4'/%3E%3Ccircle cx='25' cy='5' r='4'/%3E%3Ccircle cx='15' cy='15' r='4'/%3E%3Ccircle cx='15' cy='25' r='4'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="stylesheet" href="{{.Base}}style.css">
+<link rel="alternate" type="text/plain" title="llms.txt" href="{{.Base}}llms.txt">
+{{if not .NoIndex}}<script type="application/ld+json">{{jsonld .}}</script>{{end}}
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="{{.Base}}">tailmux</a>
+  <nav>
+    <a href="{{.Base}}docs/install/">Install</a>
+    <a href="{{.Base}}docs/{{(index .Site.Docs 0).Slug}}/">Docs</a>
+    <a class="gh" href="https://github.com/GrowlyX/tailmux">GitHub</a>
+  </nav>
+</header>
+{{end}}
+
+{{define "foot"}}
+<footer class="bottom">
+  <p><strong>tailmux</strong> is free and open source (BSD-3-Clause). Source, issues and releases: <a href="https://github.com/GrowlyX/tailmux">github.com/GrowlyX/tailmux</a>.</p>
+  <p>tailmux is an independent project, not made by Tailscale Inc. Tailscale is a trademark of Tailscale Inc.</p>
+</footer>
+</body>
+</html>
+{{end}}

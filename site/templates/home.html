@@ -1,0 +1,50 @@
+{{template "head" .}}
+<main>
+<section class="hero">
+  <h1>Stay on multiple Tailscale tailnets at once</h1>
+  <p class="lede">tailmux connects one computer to multiple Tailscale tailnets at the same time. Tailscale's client joins one tailnet at a time. tailmux joins them all and sends each connection to the tailnet that owns it.</p>
+  <ul class="facts">
+    <li>Free, open source (BSD-3)</li>
+    <li>macOS · Windows · Linux</li>
+    {{with .Site.Version}}<li><a href="https://github.com/GrowlyX/tailmux/releases/latest">Latest: {{.}}</a></li>{{end}}
+  </ul>
+  <p class="cta">
+    <a class="button" href="{{.Base}}docs/install/">Install</a>
+    <a class="button ghost" href="https://github.com/GrowlyX/tailmux">★ github.com/GrowlyX/tailmux</a>
+  </p>
+</section>
+
+<section class="shot">
+  <img src="{{.Base}}docs/banner.svg" width="1280" height="620" alt="tailmux: be on all your tailnets at once, next to its menu bar panel showing four tailnets with switches, live throughput and a Mullvad exit node">
+</section>
+
+<section class="band">
+  <h2>Install</h2>
+<pre><code>brew install growlyx/tap/tailmux
+tailmux setup                        # add tailnets, log in
+sudo brew services start tailmux     # every app can now reach every tailnet</code></pre>
+  <p><code>ssh db.home</code>, <code>curl http://grafana.work</code>, <code>psql -h db.corp.internal</code>: names and subnets from every tailnet work side by side, even when two tailnets use the same IPs.</p>
+  <p>Windows: an installer with a tray app. Linux: <code>.deb</code>, <code>.rpm</code>, AppImage, Alpine, Arch, or from source. See <a href="{{.Base}}docs/install/">Install</a>.</p>
+</section>
+
+<section class="band">
+  <h2>What it does</h2>
+  <ul class="features">
+    <li><strong>Every tailnet at once.</strong> Each tailnet gets its own Tailscale node inside one daemon, with its own login. Tailscale and Headscale tailnets can be mixed (<a href="{{.Base}}docs/setup/#the-config-file"><code>control_url</code></a>).</li>
+    <li><strong>Every app, no proxy settings.</strong> <a href="{{.Base}}docs/tun/">TUN mode</a> routes tailnet names, MagicDNS, split DNS and subnet routes for the whole machine. <a href="{{.Base}}docs/proxy/">Proxy mode</a> (SOCKS5, HTTP, PAC) works without root.</li>
+    <li><strong>Overlapping IPs.</strong> Every tailnet numbers its devices from <code>100.64.0.0/10</code>. When two tailnets use the same address, each name still reaches the right device (<a href="{{.Base}}docs/routing/#collisions">how</a>).</li>
+    <li><strong>Exit nodes</strong>, your own or <a href="{{.Base}}docs/exit-nodes/">Mullvad's</a>, for everything outside your tailnets. If the exit node can't be used, that traffic is blocked rather than sent direct.</li>
+    <li><strong>A menu bar app</strong> on <a href="{{.Base}}docs/menubar/">macOS</a> and a <a href="{{.Base}}docs/desktop/">tray app</a> on Windows and Linux, with a switch per tailnet.</li>
+    <li><strong>The <code>tailscale</code> CLI per tailnet</strong>: <code>tailmux cli -profile work status</code> (<a href="{{.Base}}docs/cli/">more</a>).</li>
+    <li><strong>Runs next to the official Tailscale app.</strong> tailmux routes only the addresses of devices in its own tailnets (<a href="{{.Base}}docs/tun/#safety">safety</a>).</li>
+  </ul>
+</section>
+
+<section class="band">
+  <h2>Docs</h2>
+  <ul class="doclist">
+  {{range .Site.Docs}}<li><a href="{{$.Base}}docs/{{.Slug}}/">{{.NavTitle}}</a>{{with .Description}}<span>{{.}}</span>{{end}}</li>
+  {{end}}</ul>
+</section>
+</main>
+{{template "foot" .}}

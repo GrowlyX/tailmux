@@ -1,0 +1,57 @@
+name: Pages
+
+# Builds the website at https://growlyx.github.io/tailmux/ from README.md and
+# docs/*.md (see site/), and deploys it with GitHub Pages.
+on:
+  push:
+    branches: [main]
+    paths: [README.md, "docs/**", "site/**", .github/workflows/pages.yml]
+  pull_request:
+    paths: [README.md, "docs/**", "site/**", .github/workflows/pages.yml]
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # for the latest release tag
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: site/go.mod
+          cache-dependency-path: site/go.sum
+      - name: rsvg-convert, for the Open Graph image
+        run: sudo apt-get update -q && sudo apt-get install -y -q librsvg2-bin
+      - name: build
+        working-directory: site
+        run: |
+          version=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+          go vet ./...
+          go run . -repo .. -out ../_site -version "$version"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' || github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
