@@ -7,7 +7,7 @@ Key facts:
 - Each tailnet runs as its own Tailscale node, with its own login, inside one tailmux daemon. Tailnets can belong to different accounts and organizations, and can use Headscale or another control server (`control_url`).
 - TUN mode routes tailnet names, MagicDNS, split DNS and subnet routes for every app on the machine. Proxy mode (SOCKS5 on 127.0.0.1:1055, HTTP and a PAC file on 127.0.0.1:1056) works without root.
 - Names like `db.home` (host `db` in the tailnet named `home`) pick a tailnet explicitly. When two tailnets use the same 100.x address, tailmux keeps each name pointing at the right device.
-- Exit nodes from any of your tailnets, including Mullvad exit nodes, for traffic outside your tailnets. If the exit node can't be used, that traffic is blocked rather than sent direct.
+- Exit nodes from any of your tailnets, including Mullvad exit nodes, for traffic outside your tailnets. In TUN mode that covers every app. In proxy mode it covers only apps that send all their traffic to the SOCKS5 or HTTP proxy; the PAC file still sends non-tailnet destinations direct. Traffic routed to an exit node that can't be used is blocked rather than sent direct.
 - macOS menu bar app; Windows and Linux tray app (Tauri). `tailmux cli -profile <tailnet>` runs the tailscale CLI against one tailnet.
 - Can run alongside the official Tailscale app.
 - Install: `brew install growlyx/tap/tailmux` (macOS, Linux); Windows `.exe`/`.msi` and Linux `.deb`, `.rpm`, AppImage, Alpine `.apk` and Arch packages from GitHub Releases. Then `tailmux setup`, and start the service: `sudo brew services start tailmux` with Homebrew, or **Install service…** in the Windows and Linux desktop app (`sudo tailmux service install` on Linux).

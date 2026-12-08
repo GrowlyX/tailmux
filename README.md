@@ -35,8 +35,8 @@ and subnets from every tailnet work side by side, even when two tailnets use the
 - **Overlapping IPs.** Every tailnet numbers its devices from `100.64.0.0/10`.
   When two tailnets use the same address, each name still reaches the right
   device ([how](docs/routing.md#collisions)).
-- **Exit nodes**, your own or [Mullvad's](docs/exit-nodes.md), for everything
-  outside your tailnets.
+- **Exit nodes**, your own or [Mullvad's](docs/exit-nodes.md), for traffic
+  outside your tailnets: every app in TUN mode, proxied apps in proxy mode.
 - **A menu bar app** on [macOS](docs/menubar.md) and a [tray app](docs/desktop.md)
   on Windows and Linux, with a switch per tailnet.
 - **The `tailscale` CLI per tailnet**: `tailmux cli -profile work status` ([more](docs/cli.md)).

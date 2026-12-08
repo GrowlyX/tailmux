@@ -129,7 +129,9 @@ Yes, through `control_url` per tailnet, alongside Tailscale tailnets.
 
 Yes, one exit node at a time: any device offering itself as one in any of
 your tailnets, or Mullvad's if a tailnet has the add-on. In TUN mode it
-covers every app; in proxy mode, only apps that use the proxy. Tailnet
+covers every app. In proxy mode it covers only apps that send all their
+traffic to the SOCKS5 or HTTP proxy; the PAC file sends non-tailnet
+destinations direct. Tailnet
 traffic still goes to its own tailnet ([exit nodes](exit-nodes.md)).
 
 ### Does it work with Tailnet Lock?
