@@ -40,3 +40,6 @@ tailmux peers dormlab      # every device, as the name to type (host.tailnet)
 tailmux status             # conflicts section
 tailmux resolve db         # one destination: which tailnet, why, who else claimed it
 ```
+
+For how this compares with running several `tailscaled` instances side by side,
+see [the comparison](comparison.md#tailmux-vs-running-several-tailscaled-instances).

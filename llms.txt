@@ -1,0 +1,34 @@
+# tailmux
+
+> tailmux connects one computer to multiple Tailscale tailnets at the same time. The official Tailscale client is in one tailnet at a time (fast user switching swaps between them); tailmux joins them all and sends each connection to the tailnet that owns it. Free and open source (BSD-3-Clause), written in Go, for macOS, Windows and Linux. Source: https://github.com/GrowlyX/tailmux
+
+Key facts:
+
+- Each tailnet runs as its own Tailscale node, with its own login, inside one tailmux daemon. Tailnets can belong to different accounts and organizations, and can use Headscale or another control server (`control_url`).
+- TUN mode routes tailnet names, MagicDNS, split DNS and subnet routes for every app on the machine. Proxy mode (SOCKS5 on 127.0.0.1:1055, HTTP and a PAC file on 127.0.0.1:1056) works without root.
+- Names like `db.home` (host `db` in the tailnet named `home`) pick a tailnet explicitly. When two tailnets use the same 100.x address, tailmux keeps each name pointing at the right device.
+- Exit nodes from any of your tailnets, including Mullvad exit nodes, for traffic outside your tailnets. If the exit node can't be used, that traffic is blocked rather than sent direct.
+- macOS menu bar app; Windows and Linux tray app (Tauri). `tailmux cli -profile <tailnet>` runs the tailscale CLI against one tailnet.
+- Can run alongside the official Tailscale app.
+- Install: `brew install growlyx/tap/tailmux` (macOS, Linux); Windows `.exe`/`.msi` and Linux `.deb`, `.rpm`, AppImage, Alpine `.apk` and Arch packages from GitHub Releases. Then `tailmux setup` and `sudo brew services start tailmux`.
+- tailmux is an independent project, not made by Tailscale Inc.
+
+## Docs
+
+- [README](https://github.com/GrowlyX/tailmux/blob/main/README.md): overview and quick start
+- [Compared with other options, and FAQ](https://github.com/GrowlyX/tailmux/blob/main/docs/comparison.md): vs fast user switching, several tailscaled instances, device sharing, Tailscale's multiple tailnets, Headscale
+- [Install](https://github.com/GrowlyX/tailmux/blob/main/docs/install.md): Homebrew, Windows, Linux packages, services
+- [Setup and config](https://github.com/GrowlyX/tailmux/blob/main/docs/setup.md): `tailmux setup`, every config key, Tailnet Lock, sharing services
+- [Routing](https://github.com/GrowlyX/tailmux/blob/main/docs/routing.md): how a destination is matched to a tailnet, and conflicts
+- [TUN mode](https://github.com/GrowlyX/tailmux/blob/main/docs/tun.md): every app, DNS, overlapping IPs
+- [Proxy mode](https://github.com/GrowlyX/tailmux/blob/main/docs/proxy.md): SOCKS5, HTTP, PAC, ssh, kubectl
+- [Exit nodes](https://github.com/GrowlyX/tailmux/blob/main/docs/exit-nodes.md): your own or Mullvad's
+- [The tailscale CLI](https://github.com/GrowlyX/tailmux/blob/main/docs/cli.md): per-tailnet tailscale commands
+- [Menu bar app](https://github.com/GrowlyX/tailmux/blob/main/docs/menubar.md): macOS app and local HTTP API
+- [Desktop app](https://github.com/GrowlyX/tailmux/blob/main/docs/desktop.md): Windows and Linux
+
+## Optional
+
+- [Updates](https://github.com/GrowlyX/tailmux/blob/main/docs/updates.md): automatic updates
+- [Development](https://github.com/GrowlyX/tailmux/blob/main/docs/development.md): test lab, CI, releases
+- [Releases](https://github.com/GrowlyX/tailmux/releases/latest)
