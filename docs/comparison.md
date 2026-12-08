@@ -127,10 +127,10 @@ Yes, through `control_url` per tailnet, alongside Tailscale tailnets.
 
 ### Can I use an exit node or Mullvad?
 
-Yes, one exit node at a time for the whole machine: any device offering
-itself as one in any of your tailnets, or Mullvad's if a tailnet has the
-add-on ([exit nodes](exit-nodes.md)). Tailnet traffic still goes to its
-own tailnet.
+Yes, one exit node at a time: any device offering itself as one in any of
+your tailnets, or Mullvad's if a tailnet has the add-on. In TUN mode it
+covers every app; in proxy mode, only apps that use the proxy. Tailnet
+traffic still goes to its own tailnet ([exit nodes](exit-nodes.md)).
 
 ### Does it work with Tailnet Lock?
 

@@ -10,7 +10,7 @@ Key facts:
 - Exit nodes from any of your tailnets, including Mullvad exit nodes, for traffic outside your tailnets. If the exit node can't be used, that traffic is blocked rather than sent direct.
 - macOS menu bar app; Windows and Linux tray app (Tauri). `tailmux cli -profile <tailnet>` runs the tailscale CLI against one tailnet.
 - Can run alongside the official Tailscale app.
-- Install: `brew install growlyx/tap/tailmux` (macOS, Linux); Windows `.exe`/`.msi` and Linux `.deb`, `.rpm`, AppImage, Alpine `.apk` and Arch packages from GitHub Releases. Then `tailmux setup` and `sudo brew services start tailmux`.
+- Install: `brew install growlyx/tap/tailmux` (macOS, Linux); Windows `.exe`/`.msi` and Linux `.deb`, `.rpm`, AppImage, Alpine `.apk` and Arch packages from GitHub Releases. Then `tailmux setup`, and start the service: `sudo brew services start tailmux` with Homebrew, or **Install service…** in the Windows and Linux desktop app (`sudo tailmux service install` on Linux).
 - tailmux is an independent project, not made by Tailscale Inc.
 
 ## Docs
