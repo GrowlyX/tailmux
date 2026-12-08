@@ -1,0 +1,65 @@
+name: Pages
+
+# Builds the website at https://growlyx.github.io/tailmux/ from README.md and
+# docs/*.md (see site/), and deploys it with GitHub Pages.
+on:
+  push:
+    branches: [main]
+    paths: [README.md, "docs/**", "site/**", .github/workflows/pages.yml]
+  pull_request:
+    paths: [README.md, "docs/**", "site/**", .github/workflows/pages.yml]
+  # Release publishes with GITHUB_TOKEN, which doesn't start other
+  # workflows, so follow the Release workflow instead of release events.
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  # Don't cancel a deploy halfway; superseded pull request builds can go.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      # The site always shows main's docs, even when a release triggered it.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.ref || 'main' }}
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: site/go.mod
+          cache-dependency-path: site/go.sum
+      - name: rsvg-convert, for the Open Graph image
+        run: sudo apt-get update -q && sudo apt-get install -y -q librsvg2-bin
+      - name: build
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
+          go vet ./...
+          go run . -repo .. -out ../_site -version "$version"
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name == 'workflow_run' || (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
