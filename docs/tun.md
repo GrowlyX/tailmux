@@ -43,6 +43,7 @@ of the internet into the TUN and sends it out through the exit node.
 - **The official Tailscale app can coexist.** tailmux routes only the
   addresses of devices in its own tailnets, not all of `100.64.0.0/10`
   (unless you set `"cgnat": true`). Turn that off with `"peer_routes": false`.
+  See also [tailmux vs fast user switching](comparison.md#tailmux-vs-tailscale-fast-user-switching).
 - **No loops.** Traffic that arrives on the TUN is never dialed "directly".
   If no tailnet claims it, the connection is refused, unless an exit node is
   selected, in which case it goes through the exit node.
