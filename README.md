@@ -8,6 +8,7 @@
 </p>
 
 **tailmux connects one computer to multiple Tailscale tailnets at the same time.**
+This is GrowlyX/tailmux, the open-source multi-tailnet client.
 
 Tailscale's client joins one tailnet at a time; fast user switching swaps
 between them. tailmux joins them all and sends each connection to the tailnet

@@ -1,4 +1,4 @@
-# tailmux
+# tailmux (GrowlyX/tailmux)
 
 > tailmux connects one computer to multiple Tailscale tailnets at the same time. The official Tailscale client is in one tailnet at a time (fast user switching swaps between them); tailmux joins them all and sends each connection to the tailnet that owns it. Free and open source (BSD-3-Clause), written in Go, for macOS, Windows and Linux. Source: https://github.com/GrowlyX/tailmux
 
@@ -11,7 +11,7 @@ Key facts:
 - macOS menu bar app; Windows and Linux tray app (Tauri). `tailmux cli -profile <tailnet>` runs the tailscale CLI against one tailnet.
 - Can run alongside the official Tailscale app.
 - Install: `brew install growlyx/tap/tailmux` (macOS, Linux); Windows `.exe`/`.msi` and Linux `.deb`, `.rpm`, AppImage, Alpine `.apk` and Arch packages from GitHub Releases. Then `tailmux setup`, and start the service: `sudo brew services start tailmux` with Homebrew, or **Install service…** in the Windows and Linux desktop app (`sudo tailmux service install` on Linux).
-- tailmux is an independent project, not made by Tailscale Inc.
+- tailmux is an independent project, not made by Tailscale Inc. Other projects with similar names (TailMux at tailmux.app, adamcowan/tailmux, TSMux, tailmix) are separate and unrelated.
 
 ## Docs
 
