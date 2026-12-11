@@ -1,5 +1,17 @@
 <p align="center">
-  <img src="docs/banner.svg" alt="tailmux: be on all your tailnets at once, next to its menu bar panel showing four tailnets with switches, live throughput and a Mullvad exit node" width="100%">
+  <a href="https://growlyx.github.io/tailmux/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/banner-dark.png">
+      <img src="docs/banner-light.png" alt="tailmux — All your tailnets, all at once. The dashboard shows four Tailscale networks on one computer." width="100%">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://growlyx.github.io/tailmux/">Website</a> ·
+  <a href="docs/install.md">Install</a> ·
+  <a href="docs/setup.md">Setup guide</a> ·
+  <a href="https://github.com/GrowlyX/tailmux/releases/latest">Downloads</a>
 </p>
 
 <p align="center">
@@ -7,42 +19,41 @@
   <a href="https://github.com/GrowlyX/tailmux/releases/latest"><img src="https://img.shields.io/github/v/release/GrowlyX/tailmux" alt="latest release"></a>
 </p>
 
-**tailmux connects one computer to multiple Tailscale tailnets at the same time.**
-This is GrowlyX/tailmux, the open-source multi-tailnet client.
+**tailmux connects one computer to multiple Tailscale tailnets at once.**
+SSH into `db.home` while watching `grafana.work` in your browser. Each
+tailnet keeps its own login, and each name reaches the right device even
+when two networks use the same IP address.
 
-Tailscale's client joins one tailnet at a time; fast user switching swaps
-between them. tailmux joins them all and sends each connection to the tailnet
-that owns it, so your work, home and client tailnets are all reachable at once,
-with no switching. It's free and open source (BSD-3), for macOS, Windows and Linux.
+Free and open source under the [BSD 3-Clause license](LICENSE) for macOS,
+Windows, and Linux. You can mix Tailscale and Headscale networks.
+
+## Quick start
+
+On macOS, install with Homebrew and sign in to each tailnet. For system-wide
+access, enable TUN mode in setup and start the service as root.
 
 ```sh
 brew install growlyx/tap/tailmux
-tailmux setup                        # add tailnets, log in
-sudo brew services start tailmux     # every app can now reach every tailnet
+tailmux setup
+sudo brew services start tailmux
 ```
 
-`ssh db.home`, `curl http://grafana.work`, `psql -h db.corp.internal`: names
-and subnets from every tailnet work side by side, even when two tailnets use the same IPs.
+For [Windows](docs/install.md#windows) and [Linux](docs/install.md#linux),
+download a desktop installer from [Releases](https://github.com/GrowlyX/tailmux/releases/latest)
+and choose **Install service** in the app.
 
-## What it does
+## Using tailmux
 
-- **Every tailnet at once.** Each tailnet gets its own Tailscale node inside one
-  daemon, with its own login. Tailscale and [Headscale](docs/setup.md#the-config-file)
-  tailnets can be mixed.
-- **Every app, no proxy settings.** [TUN mode](docs/tun.md) routes tailnet
-  names, MagicDNS, split DNS and subnet routes for the whole machine.
-  [Proxy mode](docs/proxy.md) (SOCKS5, HTTP, PAC) works without root.
-- **Overlapping IPs.** Every tailnet numbers its devices from `100.64.0.0/10`.
-  When two tailnets use the same address, each name still reaches the right
-  device ([how](docs/routing.md#collisions)).
-- **Exit nodes**, your own or [Mullvad's](docs/exit-nodes.md), for traffic
-  outside your tailnets: every app in TUN mode, proxied apps in proxy mode.
-- **A menu bar app** on [macOS](docs/menubar.md) and a [tray app](docs/desktop.md)
-  on Windows and Linux, with a switch per tailnet.
-- **The `tailscale` CLI per tailnet**: `tailmux cli -profile work status` ([more](docs/cli.md)).
-
-How it compares with fast user switching, running several `tailscaled`
-instances, device sharing and Headscale: [docs/comparison.md](docs/comparison.md).
+- **Find a device.** Press **⌘K** on Mac or **Ctrl+K** on Windows and Linux.
+  Search by name or IP, then click the address to copy it.
+- **Choose which apps connect.** Use [TUN mode](docs/tun.md) for the whole
+  computer or [SOCKS5 and HTTP proxies](docs/proxy.md) for individual apps.
+- **Pause a tailnet.** Its routes and names drop out until you turn it back
+  on. You keep your login.
+- **Route internet traffic.** Choose an [exit node](docs/exit-nodes.md)
+  from your devices or Mullvad locations.
+- **Check a single tailnet.** Run `tailmux cli -profile work status` to use the
+  [Tailscale CLI](docs/cli.md) with your work account.
 
 ## Docs
 

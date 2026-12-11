@@ -5,9 +5,9 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: [README.md, "docs/**", "site/**", .github/workflows/pages.yml]
+    paths: [README.md, "docs/**", "desktop/screenshots/**", "site/**", .github/workflows/pages.yml]
   pull_request:
-    paths: [README.md, "docs/**", "site/**", .github/workflows/pages.yml]
+    paths: [README.md, "docs/**", "desktop/screenshots/**", "site/**", .github/workflows/pages.yml]
   # Release publishes with GITHUB_TOKEN, which doesn't start other
   # workflows, so follow the Release workflow instead of release events.
   workflow_run:
@@ -36,8 +36,6 @@ jobs:
         with:
           go-version-file: site/go.mod
           cache-dependency-path: site/go.sum
-      - name: rsvg-convert, for the Open Graph image
-        run: sudo apt-get update -q && sudo apt-get install -y -q librsvg2-bin
       - name: build
         working-directory: site
         env:
@@ -45,6 +43,7 @@ jobs:
         run: |
           version=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2>/dev/null || true)
           go vet ./...
+          go test ./...
           go run . -repo .. -out ../_site -version "$version"
       - uses: actions/upload-pages-artifact@v5
         with:

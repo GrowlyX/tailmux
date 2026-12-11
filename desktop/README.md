@@ -1,6 +1,11 @@
 # tailmux desktop
 
-The Windows and Linux tray app: a Tauri 2 shell (Rust) around a small
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/overview-dark.png">
+  <img src="screenshots/overview-light.png" alt="The tailmux desktop dashboard" width="980">
+</picture>
+
+The Windows and Linux tray app uses a Tauri 2 shell (Rust) around a small
 Svelte 5 frontend. It mirrors the macOS menu bar app in
 `macos/TailmuxBar`, page for page.
 

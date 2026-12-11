@@ -17,7 +17,6 @@ import (
 	"html/template"
 	"log"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -39,7 +38,7 @@ const (
 	rawURL  = "https://raw.githubusercontent.com/GrowlyX/tailmux/main/"
 )
 
-//go:embed templates/*.html style.css
+//go:embed templates/*.html style.css assets/*
 var files embed.FS
 
 type site struct {
@@ -106,7 +105,7 @@ func (s *site) build() error {
 	}
 	if err := s.page("index.html", "home.html", pageData{
 		Site:        s,
-		Title:       "tailmux: stay on multiple Tailscale tailnets at once",
+		Title:       "tailmux — All your Tailscale tailnets at once",
 		Description: "tailmux connects one computer to multiple Tailscale tailnets at the same time. Free and open source (BSD-3) for macOS, Windows and Linux.",
 		Path:        "",
 	}); err != nil {
@@ -319,7 +318,7 @@ func (s *site) render(slug string, src []byte) (*doc, error) {
 	return d, nil
 }
 
-var attr = regexp.MustCompile(`(href|src)="([^"]*)"`)
+var attr = regexp.MustCompile(`(href|src|srcset)="([^"]*)"`)
 
 // rewrite points the links in a doc at the site: other docs become their
 // pages, images in docs/ are copied next to them, and anything else in the
@@ -341,43 +340,56 @@ func (s *site) rewrite(h string) string {
 			if _, err := os.Stat(filepath.Join(s.repo, filepath.FromSlash(p))); err == nil {
 				return fmt.Sprintf(`%s="%sdocs/%s/%s"`, name, s.basePath, strings.TrimSuffix(path.Base(p), ".md"), frag)
 			}
-		case name == "src" && strings.HasPrefix(p, "docs/"):
+		case (name == "src" || name == "srcset") && (strings.HasPrefix(p, "docs/") || strings.HasPrefix(p, "desktop/screenshots/")):
 			return fmt.Sprintf(`%s="%s%s"`, name, s.basePath, p)
-		case name == "src":
+		case name == "src" || name == "srcset":
 			return fmt.Sprintf(`%s="%s%s"`, name, rawURL, p)
 		}
 		return fmt.Sprintf(`%s="%s%s%s"`, name, blobURL, p, frag)
 	})
 }
 
-// copyAssets copies docs/ images and renders the Open Graph image from
-// docs/banner.svg, when rsvg-convert is installed (CI installs it).
+// Use the same app captures in the docs and the product tour. The social
+// card is pre-rendered so Pages needs neither a browser nor a font package.
 func (s *site) copyAssets() error {
-	entries, err := os.ReadDir(filepath.Join(s.repo, "docs"))
+	assets, err := files.ReadDir("assets")
 	if err != nil {
 		return err
 	}
-	for _, e := range entries {
-		ext := strings.ToLower(filepath.Ext(e.Name()))
-		if e.IsDir() || ext == ".md" {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(s.repo, "docs", e.Name()))
+	for _, entry := range assets {
+		name := "assets/" + entry.Name()
+		b, err := files.ReadFile(name)
 		if err != nil {
 			return err
 		}
-		if err := s.write("docs/"+e.Name(), b); err != nil {
+		if err := s.write(name, b); err != nil {
 			return err
 		}
 	}
-	svg := filepath.Join(s.repo, "docs", "banner.svg")
-	if _, err := exec.LookPath("rsvg-convert"); err != nil {
-		log.Print("rsvg-convert not found: og.png not rendered")
-		return nil
+	for _, dir := range []string{"docs", "desktop/screenshots"} {
+		entries, err := os.ReadDir(filepath.Join(s.repo, dir))
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if e.IsDir() || filepath.Ext(e.Name()) == ".md" {
+				continue
+			}
+			name := path.Join(dir, e.Name())
+			b, err := os.ReadFile(filepath.Join(s.repo, filepath.FromSlash(name)))
+			if err != nil {
+				return err
+			}
+			if err := s.write(name, b); err != nil {
+				return err
+			}
+		}
 	}
-	cmd := exec.Command("rsvg-convert", "-w", "1200", "-o", filepath.Join(s.out, "og.png"), svg)
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	card, err := os.ReadFile(filepath.Join(s.repo, "docs", "banner-light.png"))
+	if err != nil {
+		return err
+	}
+	return s.write("og.png", card)
 }
 
 func (s *site) sitemap() error {

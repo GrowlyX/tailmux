@@ -51,19 +51,39 @@ Push a `v*` tag. The release workflow then:
    using the `TAP_DEPLOY_KEY` deploy key;
 5. installs from the tap on a clean macOS runner.
 
-## The README banner
+## Website and screenshots
 
-`docs/banner.svg` is generated from `docs/panel-dark.png`, which is the menu
-bar panel rendered against `scripts/demo-daemon.py`, a fake of the API with
-tidy demo data. To rebuild both:
+The static site uses the README’s Docs list for navigation and renders the
+Markdown in `docs/`. Build it with `(cd site && go run .)`. The output is in
+`site/_site/` and uses the GitHub Pages base path `/tailmux/`. Set `-url` to
+the site root for a different host or base path.
+
+The README, product tour, and social preview use the actual dashboard with
+sample data. Run `python3 scripts/demo-daemon.py 21099` in a separate
+terminal, then run these commands from the repository root.
 
 ```sh
-scripts/demo-daemon.py 21099 &
-swift build -c release --disable-sandbox --package-path macos/TailmuxBar
-TAILMUX_API=http://127.0.0.1:21099 macos/TailmuxBar/.build/release/TailmuxBar --snapshot docs/panel-dark.png --dark --scale 2
-pip install fonttools brotli
-scripts/banner.py --font path/to/Satoshi-Variable.woff2
+export TAILMUX_API=http://127.0.0.1:21099
+cd desktop
+pnpm install --frozen-lockfile
+pnpm exec playwright install chromium
+pnpm build
+pnpm screenshot
+node scripts/banner.mjs
+cd ..
 ```
 
-Satoshi isn't in the repo because its license doesn't allow redistribution.
-The script turns the text into outlines, so the SVG doesn't need the font.
+The banner script uses the site’s local Inter font and the two overview
+captures. The light banner doubles as the 1200 × 630 Open Graph image.
+Rebuild the site after updating the images.
+
+On macOS, use the same demo service to refresh the panel and dashboard.
+
+```sh
+swift build -c release --disable-sandbox --package-path macos/TailmuxBar
+export TAILMUX_API=http://127.0.0.1:21099
+app=macos/TailmuxBar/.build/release/TailmuxBar
+"$app" --snapshot docs/panel-dark.png --dark --scale 2
+"$app" --snapshot docs/macos-light.png --page overview --scale 2
+"$app" --snapshot docs/macos-dark.png --page overview --dark --scale 2
+```
