@@ -86,3 +86,54 @@ button { cursor: default; }
 
 dialog { border: none; padding: 0; background: transparent; color: inherit; }
 dialog::backdrop { background: rgb(0 0 0 / 0.25); }
+
+/* The main window uses inset panes. The compact tray keeps its native palette. */
+.win-main {
+  --bg: #fff;
+  --pane: #f2f3f2;
+  --surface: #fff;
+  --wash: rgb(var(--fg-rgb) / .055);
+  --fg: #191d1b;
+  --fg-2: #606762;
+  --fg-3: #737a75;
+  --accent: #206bc8;
+  --green: #128451;
+  --orange: #ad570e;
+  --red: #c52d43;
+  --field: var(--surface);
+  --gap: 7px;
+  --radius: 14px;
+}
+@media (prefers-color-scheme: dark) {
+  .win-main {
+    --bg: #0c0c0e;
+    --pane: #171719;
+    --surface: #232326;
+    --fg: #f2f2f3;
+    --fg-2: #b0b1b6;
+    --fg-3: #9a9ba3;
+    --accent: #73b3ff;
+    --green: #45d593;
+    --orange: #ffab68;
+    --red: #ff7882;
+  }
+}
+.win-main .card { background: var(--pane); border-radius: var(--radius); }
+.win-main .btn, .win-main .field {
+  background: var(--wash); border: 0; border-radius: 999px; padding: 6px 13px;
+}
+.win-main .field { background: var(--surface); line-height: 18px; }
+.win-main .btn { font-weight: 500; }
+.win-main .btn.plain { background: transparent; }
+.win-main .btn:hover { background: rgb(var(--fg-rgb) / .1); }
+.win-main .btn.prominent { background: var(--fg); color: var(--bg); font-weight: 600; }
+.win-main .btn.prominent:hover { opacity: .84; }
+.win-main button:enabled { cursor: pointer; }
+.win-main :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.win-main dialog { background: var(--surface); border-radius: 16px; box-shadow: 0 14px 64px #0003; }
+.win-main dialog::backdrop { background: #08090d55; }
+.win-main .indicator { background: currentColor; width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.win-main .truncate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.win-main .empty-state { padding: 30px 12px; text-align: center; font-size: 12px; color: var(--fg-2); }
+.win-main .console { background: #0d0e10; color: #f4f5f6; border-radius: var(--radius); }
+.win-main .console .bad { color: #ffac73; }

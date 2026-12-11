@@ -8,32 +8,42 @@ struct MainWindow: View {
     @ObservedObject var manager: Manager
 
     var body: some View {
-        // A hand-built sidebar instead of NavigationSplitView: that one
-        // always draws a divider and tints the icons.
-        HStack(spacing: 0) {
-            Sidebar(store: store, manager: manager)
-                .frame(width: 210)
-                .background(SidebarMaterial().ignoresSafeArea())
-            VStack(spacing: 0) {
-                if let offline = store.offline {
-                    OfflineView(message: offline).padding(20)
-                    Spacer()
-                } else {
-                    switch manager.page {
-                    case .overview: OverviewPage(store: store, manager: manager)
-                    case .tailnets: TailnetsPage(store: store, manager: manager)
-                    case .devices: DevicesPage(manager: manager)
-                    case .exitNode: ExitNodePage(store: store, manager: manager)
-                    case .settings: SettingsPage(store: store, manager: manager)
-                    case .logs: LogsPage(manager: manager)
+        VStack(spacing: 0) {
+            DashboardToolbar(store: store, manager: manager)
+            HStack(spacing: Dashboard.gap) {
+                Sidebar(store: store, manager: manager)
+                    .frame(width: 190)
+                    .pane()
+                VStack(spacing: Dashboard.gap) {
+                    if let offline = store.offline {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Label("The tailmux service is offline", systemImage: "exclamationmark.triangle")
+                                .font(.system(size: 17, weight: .semibold))
+                            Text("Start it with `tailmux up`, or `sudo brew services start tailmux` for TUN mode.")
+                            Text(offline).font(.callout).foregroundStyle(.secondary).lineLimit(3)
+                            Button("Retry") { Task { await store.refresh() } }.buttonStyle(CapsuleButton())
+                        }.padding(24).frame(maxWidth: 440).pane()
+                    } else if store.status == nil {
+                        ProgressView("Connecting to tailmux…")
+                    } else {
+                        switch manager.page {
+                        case .overview: OverviewPage(store: store, manager: manager)
+                        case .tailnets: TailnetsPage(store: store, manager: manager)
+                        case .devices: DevicesPage(manager: manager)
+                        case .exitNode: ExitNodePage(store: store, manager: manager)
+                        case .settings: SettingsPage(store: store, manager: manager)
+                        case .logs: LogsPage(manager: manager)
+                        }
                     }
+                    StatusLine(manager: manager)
                 }
-                StatusLine(manager: manager)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(minWidth: 560, maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .padding([.horizontal, .bottom], Dashboard.gap)
         }
+        .background(Dashboard.canvas)
         .ignoresSafeArea(.container, edges: .top)
+        .sheet(isPresented: $manager.showAdd) { AddTailnetSheet(manager: manager) }
     }
 }
 
@@ -42,62 +52,55 @@ struct Sidebar: View {
     @ObservedObject var manager: Manager
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 9) {
-                Image(nsImage: DotsIcon.image(lit: store.runningCount, reachable: store.offline == nil, size: 22))
-                    .renderingMode(.template)
-                    .foregroundStyle(.primary)
-                Wordmark(size: 20)
-            }
-            .padding(.horizontal, 14)
-            .padding(.top, 48) // clear of the traffic-light buttons
-            .padding(.bottom, 18)
-            ForEach(Page.allCases) { page in
-                SidebarItem(page: page, selected: manager.page == page) { manager.page = page }
-            }
+        VStack(alignment: .leading, spacing: 22) {
+            group("Network", pages: [.overview, .tailnets, .devices, .exitNode])
+            group("System", pages: [.settings, .logs])
             Spacer()
+            HStack(spacing: 10) {
+                Image(systemName: "desktopcomputer")
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(hostname).font(.system(size: 12, weight: .medium)).lineLimit(1)
+                    Text("tailmux \(store.status?.version ?? "")").font(.system(size: 11)).foregroundStyle(Dashboard.muted)
+                }
+            }
+            .padding(10)
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 10).padding(.vertical, 16)
     }
-}
 
-struct SidebarItem: View {
-    var page: Page
-    var selected: Bool
-    var action: () -> Void
-    @StateObject private var hover = Flag()
+    private var hostname: String {
+        if let name = manager.config?.config.hostname, !name.isEmpty { return name }
+        return Host.current().localizedName ?? "This Mac"
+    }
 
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: page.icon)
-                .font(.system(size: 14))
-                .frame(width: 20)
-            Text(page.title).font(.system(size: 14, weight: selected ? .semibold : .regular))
-            Spacer()
+    private func group(_ title: String, pages: [Page]) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).fontWeight(.semibold).padding(.leading, 10).padding(.bottom, 6)
+            ForEach(pages) { page in
+                let selected = manager.page == page
+                Button { manager.page = page } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: page.icon).frame(width: 17)
+                        Text(page.title).fontWeight(selected ? .semibold : .regular)
+                        Spacer()
+                        if store.status != nil {
+                            if page == .tailnets { Text("\(store.tailnets.count)").font(.caption) }
+                            if page == .devices { Text("\(manager.peers.count)").font(.caption) }
+                            if page == .exitNode, let node = store.exitNode {
+                                Circle().fill(node.active ? Dashboard.green : Color.orange).frame(width: 7, height: 7)
+                            }
+                        }
+                    }
+                    .foregroundStyle(selected ? Dashboard.ink : Dashboard.muted)
+                    .padding(.horizontal, 10).frame(height: 34)
+                    .background(Capsule().fill(selected ? Dashboard.surface : .clear))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
         }
-        .foregroundStyle(.primary) // icons the same color as the labels
-        .padding(.horizontal, 10).padding(.vertical, 7)
-        .background(
-            RoundedRectangle(cornerRadius: 7)
-                .fill(Color.primary.opacity(selected ? 0.12 : (hover.on ? 0.05 : 0)))
-        )
-        .contentShape(Rectangle())
-        .onHover { hover.on = $0 }
-        .onTapGesture(perform: action)
     }
-}
-
-/// The translucent sidebar background macOS uses.
-struct SidebarMaterial: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = .sidebar
-        v.blendingMode = .behindWindow
-        v.state = .followsWindowActiveState
-        return v
-    }
-
-    func updateNSView(_ v: NSVisualEffectView, context: Context) {}
 }
 
 struct StatusLine: View {
@@ -114,10 +117,19 @@ struct StatusLine: View {
                     Text(m).foregroundStyle(.secondary)
                 }
                 Spacer()
+                if !manager.busy {
+                    Button { manager.message = nil; manager.error = nil } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).help("Dismiss")
+                }
             }
             .font(.system(size: 12))
             .padding(.horizontal, 20).padding(.vertical, 8)
-            .background(.bar)
+            .pane()
+            .task(id: manager.message) {
+                guard let message = manager.message else { return }
+                do { try await Task.sleep(nanoseconds: 4_000_000_000) } catch { return }
+                if manager.message == message { manager.message = nil }
+            }
         }
     }
 }
@@ -128,76 +140,15 @@ struct PageHeader<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 22, weight: .bold))
+                Text(title).font(.system(size: 21, weight: .semibold))
                 Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
             }
             Spacer()
             trailing
         }
-        .padding(.horizontal, 24).padding(.top, 18).padding(.bottom, 12)
-    }
-}
-
-// MARK: Overview
-
-struct OverviewPage: View {
-    @ObservedObject var store: Store
-    @ObservedObject var manager: Manager
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                PageHeader(title: "Overview", subtitle: subtitle) { EmptyView() }
-                    .padding(.horizontal, -24)
-                if let u = store.status?.update, u.available || u.state == "installing" || u.state == "failed" {
-                    UpdateBanner(info: u, store: store)
-                }
-                HStack(spacing: 12) {
-                    StatCard(label: "Tailnets connected", value: "\(store.runningCount) of \(store.tailnets.count)")
-                    StatCard(label: "Devices online", value: "\(manager.peers.filter(\.online).count) of \(manager.peers.count)")
-                    StatCard(label: "Downloading", value: formatRate(store.totalRate.rx))
-                    StatCard(label: "Uploading", value: formatRate(store.totalRate.tx))
-                }
-                ThroughputChart(store: store, height: 200)
-                VStack(spacing: 2) {
-                    ForEach(Array(store.tailnets.enumerated()), id: \.element.id) { i, t in
-                        TailnetRow(tailnet: t, color: Palette.color(i), store: store)
-                    }
-                    if !store.exitNodes.isEmpty || store.exitNode != nil {
-                        Divider().padding(.horizontal, 8).padding(.vertical, 4)
-                        ExitNodeRow(store: store)
-                    }
-                }
-            }
-            .padding(.horizontal, 24).padding(.bottom, 24)
-        }
-    }
-
-    private var subtitle: String {
-        var s = "tailmux \(store.status?.version ?? "")"
-        if let tun = store.status?.tun {
-            s += " · TUN on \(tun.interface)"
-        } else {
-            s += " · proxy mode"
-        }
-        return s
-    }
-}
-
-struct StatCard: View {
-    var label: String
-    var value: String
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.system(size: 11)).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 20, weight: .semibold).monospacedDigit())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+        .padding(.horizontal, 17).padding(.vertical, 12).frame(minHeight: 72).pane()
     }
 }
 
@@ -209,10 +160,10 @@ struct TailnetsPage: View {
     @StateObject private var confirm = Pending()
 
     var body: some View {
-        VStack(spacing: 0) {
-            PageHeader(title: "Tailnets", subtitle: "Each one is joined as its own device, all at once.") {
+        VStack(spacing: Dashboard.gap) {
+            PageHeader(title: "Tailnets", subtitle: "\(store.runningCount) of \(store.tailnets.count) connected") {
                 Button { manager.showAdd = true } label: { Label("Add tailnet", systemImage: "plus") }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(CapsuleButton(prominent: true))
             }
             ScrollView {
                 VStack(spacing: 10) {
@@ -226,10 +177,9 @@ struct TailnetsPage: View {
                             .foregroundStyle(.secondary).padding(40)
                     }
                 }
-                .padding(.horizontal, 24).padding(.bottom, 24)
+                .padding(.bottom, 8)
             }
         }
-        .sheet(isPresented: $manager.showAdd) { AddTailnetSheet(manager: manager) }
         .confirmationDialog(confirm.title, isPresented: Binding(get: { confirm.name != nil }, set: { if !$0 { confirm.name = nil } })) {
             Button(confirm.kind == .logout ? "Log out" : "Remove", role: .destructive) {
                 if let n = confirm.name {
@@ -274,8 +224,9 @@ struct TailnetCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Circle().fill(tailnet.running ? color : Color.secondary.opacity(0.35)).frame(width: 10, height: 10)
-                Text(tailnet.name).font(.system(size: 15, weight: .semibold))
-                Text(state).font(.system(size: 12)).foregroundStyle(stateColor)
+                Text(tailnet.name).font(.system(size: 15, weight: .semibold)).lineLimit(1).help(tailnet.name)
+                Text(state).font(.system(size: 11)).foregroundStyle(stateColor)
+                    .padding(.horizontal, 8).padding(.vertical, 4).background(Capsule().fill(Dashboard.surface))
                 Spacer()
                 if let u = tailnet.authUrl, !u.isEmpty {
                     Button("Log in…") { manager.openLogin(u) }.buttonStyle(.borderedProminent)
@@ -292,7 +243,7 @@ struct TailnetCard: View {
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
-            HStack(spacing: 18) {
+            HStack(spacing: 12) {
                 Detail(label: "MagicDNS", value: tailnet.suffix ?? "–")
                 Detail(label: "This device", value: tailnet.selfIps?.first ?? "–")
                 Detail(label: "Devices", value: "\(tailnet.online)/\(tailnet.peers) online")
@@ -301,6 +252,7 @@ struct TailnetCard: View {
                     Detail(label: "Transferred", value: formatBytes(Double(s.rxTotal + s.txTotal)))
                 }
             }
+            .padding(12).pane(Dashboard.surface, radius: 10)
             if tailnet.needsSignature, let cmd = tailnet.lock?.signCommand {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("This tailnet uses Tailnet Lock, and its devices ignore this one until it's signed. Run this on a signing device:")
@@ -312,8 +264,8 @@ struct TailnetCard: View {
                     }
                 }
             }
-            if tailnet.enabled, let e = tailnet.problem {
-                Text(e).font(.system(size: 12)).foregroundStyle(.orange).textSelection(.enabled)
+            if tailnet.enabled, let error = tailnet.problem {
+                Text(error).font(.callout).foregroundStyle(.orange).textSelection(.enabled)
             }
             if let routes = tailnet.routes, !routes.isEmpty {
                 Text(routes.joined(separator: "   "))
@@ -322,7 +274,7 @@ struct TailnetCard: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+        .pane()
     }
 
     private var state: String {
@@ -340,8 +292,8 @@ struct TailnetCard: View {
     private var stateColor: Color {
         if let u = tailnet.authUrl, !u.isEmpty, tailnet.enabled { return .orange }
         if tailnet.needsSignature, tailnet.enabled { return .orange }
-        if tailnet.problem != nil, tailnet.enabled { return .orange }
-        return tailnet.running ? .green : .secondary
+        if tailnet.enabled, tailnet.problem != nil { return .orange }
+        return tailnet.running ? Dashboard.green : .secondary
     }
 }
 
@@ -351,9 +303,10 @@ struct Detail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.system(size: 10)).foregroundStyle(.secondary)
+            Text(label).font(.system(size: 11)).foregroundStyle(Dashboard.muted)
             Text(value).font(.system(size: 12).monospacedDigit()).textSelection(.enabled)
-        }
+                .lineLimit(2).help(value)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -403,24 +356,38 @@ struct DevicesPage: View {
     @ObservedObject var manager: Manager
 
     var body: some View {
-        VStack(spacing: 0) {
-            PageHeader(title: "Devices", subtitle: "Every device in every tailnet, by the name to reach it.") {
-                TextField("Search", text: $manager.query, prompt: Text("Search names and IPs"))
-                    .textFieldStyle(.roundedBorder).frame(width: 240)
+        let online = manager.peers.filter(\.online).count
+        let peers = manager.filteredPeers
+        VStack(spacing: Dashboard.gap) {
+            PageHeader(title: "Devices", subtitle: "\(online) of \(manager.peers.count) online · Click a name or IP to copy") {
+                FilterField(prompt: "Search names and IPs", query: $manager.query).frame(width: 225)
             }
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    ForEach(manager.filteredPeers) { p in
-                        DeviceRow(peer: p, manager: manager)
-                        Divider().opacity(0.4)
-                    }
-                    if manager.filteredPeers.isEmpty {
-                        Text(manager.peers.isEmpty ? "No devices yet." : "Nothing matches.")
-                            .foregroundStyle(.secondary).padding(40)
+                LazyVStack(spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    Section {
+                        ForEach(peers) { p in
+                            Divider().opacity(0.45)
+                            DeviceRow(peer: p, manager: manager)
+                        }
+                        if peers.isEmpty {
+                            Text(manager.peers.isEmpty ? "No devices yet" : "No matching devices")
+                                .foregroundStyle(.secondary).padding(40)
+                        }
+                    } header: {
+                        HStack(spacing: 12) {
+                            Text("Device").frame(maxWidth: .infinity, alignment: .leading)
+                            Text("Tailnet").frame(width: 110, alignment: .leading)
+                            Text("IP address").frame(width: 145, alignment: .leading)
+                            Text("Status").frame(width: 70, alignment: .leading)
+                        }
+                        .font(.system(size: 11, weight: .medium)).foregroundStyle(Dashboard.muted)
+                        .padding(.horizontal, 14).frame(height: 36).background(Dashboard.surface)
                     }
                 }
-                .padding(.horizontal, 24).padding(.bottom, 24)
+                .background(Dashboard.surface)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
+            .padding(10).pane()
         }
     }
 }
@@ -431,18 +398,38 @@ struct DeviceRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Circle().fill(peer.online ? Color.green : Color.secondary.opacity(0.35)).frame(width: 7, height: 7)
-            Text(peer.alias).font(.system(size: 13, design: .monospaced)).lineLimit(1)
-            Spacer(minLength: 12)
-            if let r = peer.routes, !r.isEmpty {
-                Text("routes \(r.joined(separator: ", "))").font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            Button { manager.copy(peer.alias) } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "desktopcomputer").foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(peer.alias).lineLimit(1)
+                        if let routes = peer.routes, !routes.isEmpty {
+                            Text(routes.joined(separator: ", ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
             }
-            Text(peer.ips?.first ?? "").font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary)
-                .frame(width: 120, alignment: .trailing)
-            Text(peer.online ? "online" : "offline").font(.system(size: 11))
-                .foregroundStyle(peer.online ? Color.green : Color.secondary).frame(width: 50, alignment: .trailing)
+            .buttonStyle(.plain).help("Copy \(peer.alias)")
+            HStack(spacing: 7) {
+                Circle().fill(Palette.color(manager.store.tailnets.firstIndex { $0.name == peer.tailnet } ?? 0))
+                    .frame(width: 7, height: 7)
+                Text(peer.tailnet).lineLimit(1)
+            }
+            .frame(width: 110, alignment: .leading)
+            Group {
+                if let ip = peer.ips?.first {
+                    Button(ip) { manager.copy(ip) }.buttonStyle(.plain).lineLimit(1).help("Copy \(ip)")
+                } else { Text("—") }
+            }
+            .font(.system(size: 12, design: .monospaced)).frame(width: 145, alignment: .leading)
+            HStack(spacing: 6) {
+                Circle().frame(width: 7, height: 7)
+                Text(peer.online ? "Online" : "Offline")
+            }
+            .font(.system(size: 12)).foregroundStyle(peer.online ? Dashboard.green : Dashboard.muted)
+            .frame(width: 70, alignment: .leading)
         }
-        .padding(.vertical, 8)
+        .padding(.horizontal, 14).padding(.vertical, 4).frame(minHeight: 43)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { manager.copy(peer.alias) }
         .contextMenu {
@@ -450,7 +437,6 @@ struct DeviceRow: View {
             if let ip = peer.ips?.first { Button("Copy IP (\(ip))") { manager.copy(ip) } }
             Button("Copy full name (\(peer.fqdn))") { manager.copy(peer.fqdn) }
         }
-        .help("Double-click to copy \(peer.alias)")
     }
 }
 
@@ -462,10 +448,9 @@ struct ExitNodePage: View {
 
     var body: some View {
         let catalog = ExitCatalog(store.exitNodes, query: manager.exitQuery)
-        VStack(spacing: 0) {
-            PageHeader(title: "Exit node", subtitle: "Send everything no tailnet claims through one device.") {
-                TextField("Search", text: $manager.exitQuery, prompt: Text("Search names, countries, cities"))
-                    .textFieldStyle(.roundedBorder).frame(width: 240)
+        VStack(spacing: Dashboard.gap) {
+            PageHeader(title: "Exit node", subtitle: "Route internet traffic through another device.") {
+                FilterField(prompt: "Search devices, countries and cities", query: $manager.exitQuery).frame(width: 260)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -496,9 +481,11 @@ struct ExitNodePage: View {
                                 .frame(maxWidth: .infinity)
                         }
                     }
+                    .padding(12).pane(Dashboard.surface, radius: 10)
                 }
-                .padding(.horizontal, 24).padding(.bottom, 24)
+                .padding(14)
             }
+            .pane()
         }
     }
 
@@ -518,7 +505,8 @@ struct ExitCurrentCard: View {
             HStack(spacing: 10) {
                 Circle().fill(dotColor).frame(width: 10, height: 10)
                 Text(store.exitNode?.place ?? "No exit node").font(.system(size: 15, weight: .semibold))
-                Text(state).font(.system(size: 12)).foregroundStyle(stateColor)
+                Text(state).font(.system(size: 11)).foregroundStyle(stateColor)
+                    .padding(.horizontal, 8).padding(.vertical, 4).background(Capsule().fill(Dashboard.surface))
                 Spacer()
                 if store.exitNode != nil {
                     Button("Turn off") { manager.setExitNode(nil) }.disabled(manager.busy)
@@ -547,7 +535,7 @@ struct ExitCurrentCard: View {
             }
         }
         .padding(16)
-        .background(RoundedRectangle(cornerRadius: 12).fill(Color.primary.opacity(0.04)))
+        .pane(Dashboard.surface, radius: 10)
     }
 
     private var state: String {
@@ -706,10 +694,10 @@ struct SettingsPage: View {
     @ObservedObject var manager: Manager
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: Dashboard.gap) {
             PageHeader(title: "Settings", subtitle: "Changes to the service apply after a restart.") {
                 Button("Save") { manager.saveSettings() }
-                    .buttonStyle(.borderedProminent).disabled(manager.busy)
+                    .buttonStyle(CapsuleButton(prominent: true)).disabled(manager.busy)
             }
             if manager.restartPending {
                 HStack {
@@ -759,6 +747,8 @@ struct SettingsPage: View {
                 }
             }
             .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            .pane()
         }
     }
 
@@ -787,27 +777,40 @@ struct PathLink: View {
 
 struct LogsPage: View {
     @ObservedObject var manager: Manager
+    @StateObject private var filter = Filter()
+
+    final class Filter: ObservableObject {
+        @Published var query = ""
+    }
 
     var body: some View {
-        VStack(spacing: 0) {
-            PageHeader(title: "Logs", subtitle: "The service's recent activity, newest at the bottom.") {
-                Button("Copy all") { manager.copy(manager.logs.joined(separator: "\n")) }
+        let lines = manager.logs.filter { filter.query.isEmpty || $0.localizedCaseInsensitiveContains(filter.query) }
+        VStack(spacing: Dashboard.gap) {
+            PageHeader(title: "Logs", subtitle: "\(lines.count) entries · Newest at the bottom") {
+                FilterField(prompt: "Filter logs", query: $filter.query).frame(width: 180)
+                Button {
+                    manager.copy(lines.joined(separator: "\n"))
+                } label: {
+                    Label(filter.query.isEmpty ? "Copy all" : "Copy filtered", systemImage: "doc.on.doc")
+                }.buttonStyle(CapsuleButton()).disabled(lines.isEmpty)
             }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(Array(manager.logs.enumerated()), id: \.offset) { i, line in
-                            Text(line).font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(line.contains("fail") || line.contains("error") ? Color.orange : Color.primary)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .id(i)
+                        ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
+                            LogLine(line: line).textSelection(.enabled).id(i)
+                        }
+                        if lines.isEmpty {
+                            Text(filter.query.isEmpty ? "Waiting for service activity…" : "No matching entries")
+                                .foregroundStyle(.white.opacity(0.7))
                         }
                     }
-                    .padding(.horizontal, 24).padding(.bottom, 16)
+                    .padding(16)
                 }
-                .onChange(of: manager.logs.count) { n in
-                    if n > 0 { proxy.scrollTo(n - 1, anchor: .bottom) }
+                .pane(Dashboard.console)
+                .onAppear { if !lines.isEmpty { proxy.scrollTo(lines.count - 1, anchor: .bottom) } }
+                .onChange(of: lines) { newLines in
+                    if !newLines.isEmpty { proxy.scrollTo(newLines.count - 1, anchor: .bottom) }
                 }
             }
         }

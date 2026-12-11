@@ -12,7 +12,7 @@
   let isRunning = $derived(running(tailnet));
   let series = $derived(store.series(tailnet.name).slice(-40));
   let rate = $derived.by(() => { const r = store.rate(tailnet.name); return r.rx + r.tx; });
-  let needsLogin = $derived((Boolean(tailnet.auth_url) || needsSignature(tailnet) || Boolean(tailnet.error)) && tailnet.enabled);
+  let needsLogin = $derived((Boolean(tailnet.auth_url) || needsSignature(tailnet)) && tailnet.enabled);
 
   let help = $derived.by(() => {
     const lines = [tailnet.name + (tailnet.suffix ? ` (${tailnet.suffix})` : "")];
@@ -33,19 +33,23 @@
   }
 </script>
 
-<div class="row" title={help} onclick={click} role="button" tabindex="-1" onkeydown={() => {}}>
+<div class="row" title={help}>
   <span class="dot" style:background={isRunning ? color : "rgb(var(--fg-rgb) / 0.2)"}></span>
-  <div class="text">
-    <div class="name">{tailnet.name}</div>
-    <div class="detail" class:login={needsLogin}>{detail(tailnet)}</div>
-  </div>
-  <span class="spacer"></span>
+  {#if needsLogin}
+    <button class="text" onclick={click}>{@render rowText()}</button>
+  {:else}
+    <div class="text">{@render rowText()}</div>
+  {/if}
+  {#snippet rowText()}
+    <span class="name">{tailnet.name}</span>
+    <span class="detail" class:login={needsLogin || (tailnet.enabled && tailnet.error)}>{detail(tailnet)}</span>
+  {/snippet}
   {#if isRunning}
     <Sparkline values={series} {color} />
     <span class="rate num secondary">{formatRate(rate)}</span>
   {/if}
   <span style:opacity={store.pending.has(tailnet.name) ? 0.5 : 1}>
-    <PillSwitch on={tailnet.enabled} tint={color} onchange={(on) => store.setEnabled(tailnet.name, on)} />
+    <PillSwitch label={tailnet.name} disabled={store.pending.has(tailnet.name)} on={tailnet.enabled} tint={color} onchange={(on) => store.setEnabled(tailnet.name, on)} />
   </span>
 </div>
 
@@ -53,10 +57,10 @@
   .row { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 7px; }
   .row:hover { background: rgb(var(--fg-rgb) / 0.06); }
   .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
-  .text { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .text { background: none; border: none; text-align: left; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .detail { font-size: 11px; color: var(--fg-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .detail.login { color: var(--orange); }
-  .spacer { flex: 1; min-width: 6px; }
+  .text { flex: 1; }
   .rate { font-size: 10px; width: 52px; text-align: right; flex: none; }
 </style>

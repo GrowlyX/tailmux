@@ -5,6 +5,7 @@
   import { store } from "./lib/store.svelte";
   import { manager, isPage } from "./lib/manager.svelte";
   import { listen } from "./lib/bridge";
+  import Toolbar from "./ui/Toolbar.svelte";
   import Sidebar from "./ui/Sidebar.svelte";
   import StatusLine from "./ui/StatusLine.svelte";
   import OfflineView from "./ui/OfflineView.svelte";
@@ -31,12 +32,15 @@
   });
 </script>
 
+<Toolbar />
 <div class="main">
   <Sidebar />
   <div class="content">
-    <div class="page">
+    <main class="page">
       {#if store.offline !== null}
-        <div class="offline"><OfflineView message={store.offline} /></div>
+        <div class="offline"><OfflineView dashboard message={store.offline} /></div>
+      {:else if !store.loaded}
+        <div class="empty-state">Connecting to tailmux…</div>
       {:else if manager.page === "overview"}
         <Overview />
       {:else if manager.page === "tailnets"}
@@ -50,14 +54,14 @@
       {:else}
         <Logs />
       {/if}
-    </div>
+    </main>
     <StatusLine />
   </div>
 </div>
 
 <style>
-  .main { display: flex; height: 100%; }
-  .content { flex: 1; min-width: 560px; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
-  .page { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .offline { padding: 20px; }
+  .main { display: flex; height: calc(100% - 48px); padding: 0 var(--gap) var(--gap); gap: var(--gap); }
+  .content { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+  .page { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); }
+  .offline { margin: auto; width: min(90%, 440px); }
 </style>

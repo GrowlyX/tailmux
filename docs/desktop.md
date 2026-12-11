@@ -1,11 +1,23 @@
 # Desktop app (Windows and Linux)
 
-<img src="../desktop/screenshots/panel-dark.png" width="340" alt="tray panel">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../desktop/screenshots/overview-dark.png">
+  <img src="../desktop/screenshots/overview-light.png" width="980" alt="tailmux dashboard with throughput by tailnet, connected devices, and recent activity">
+</picture>
 
 The tray app for Windows and Linux lives in [`desktop/`](../desktop/README.md).
 It is a Tauri 2 app that mirrors the [macOS menu bar app](menubar.md):
 the same dot-grid icon, panel, and main window with Overview, Tailnets,
 Devices, Exit node, Settings and Logs.
+
+Press **Ctrl+K** to jump to a page or search for a device by name or IP.
+The two gauges open Tailnets and Devices. Click an address in Devices to copy it.
+Select **All logs** under Recent activity to filter the service log and copy
+matching lines.
+
+## Tray and service
+
+<img src="../desktop/screenshots/panel-dark.png" width="340" alt="Tray panel with tailnet switches and exit node">
 
 - Talks to the daemon's local HTTP API (see [menubar.md](menubar.md#api))
   from Rust, with the `X-Tailmux` header on every changing request.

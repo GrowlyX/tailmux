@@ -1,3 +1,5 @@
+{{define "brand"}}<a class="brand" href="{{.Base}}" aria-label="tailmux home"><img src="{{.Base}}assets/mark.svg" width="28" height="28" alt=""><span>tail<b>mux</b></span></a>{{end}}
+{{define "arrow"}}<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>{{end}}
 {{define "head"}}<!doctype html>
 <html lang="en">
 <head>
@@ -13,29 +15,39 @@
 <meta property="og:url" content="{{.Canonical}}">
 <meta property="og:image" content="{{.Site.SiteURL}}og.png">
 <meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="581">
-<meta property="og:image:alt" content="tailmux: be on all your tailnets at once">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="All your tailnets, all at once. The tailmux dashboard with four connected networks.">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Cg fill='%232e3035'%3E%3Ccircle cx='5' cy='5' r='4'/%3E%3Ccircle cx='15' cy='5' r='4'/%3E%3Ccircle cx='25' cy='5' r='4'/%3E%3Ccircle cx='15' cy='15' r='4'/%3E%3Ccircle cx='15' cy='25' r='4'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="icon" href="{{.Base}}assets/mark.svg">
+<link rel="preload" href="{{.Base}}assets/inter.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{.Base}}style.css">
 <link rel="alternate" type="text/plain" title="llms.txt" href="{{.Base}}llms.txt">
 {{if not .NoIndex}}<script type="application/ld+json">{{jsonld .}}</script>{{end}}
+<script defer src="{{.Base}}assets/site.js"></script>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <header class="top">
-  <a class="brand" href="{{.Base}}">tailmux</a>
-  <nav>
-    <a href="{{.Base}}docs/install/">Install</a>
-    <a href="{{.Base}}docs/{{(index .Site.Docs 0).Slug}}/">Docs</a>
-    <a class="gh" href="https://github.com/GrowlyX/tailmux">GitHub</a>
+  {{template "brand" .}}
+  <nav aria-label="Main">
+    <a class="wide" href="{{.Base}}#tour">Product</a>
+    <a href="{{.Base}}docs/install/">Docs</a>
+    <a href="https://github.com/GrowlyX/tailmux">GitHub <span aria-hidden="true">↗</span></a>
+    <a class="pill" href="{{.Base}}#install">Install</a>
   </nav>
 </header>
 {{end}}
 
 {{define "foot"}}
 <footer class="bottom">
-  <p><strong>tailmux</strong> is free and open source (BSD-3-Clause). Source, issues and releases: <a href="https://github.com/GrowlyX/tailmux">github.com/GrowlyX/tailmux</a>.</p>
-  <p>tailmux is an independent project, not made by Tailscale Inc. Tailscale is a trademark of Tailscale Inc.</p>
+  {{template "brand" .}}
+  <nav aria-label="Footer">
+    <a href="{{.Base}}docs/install/">Docs</a>
+    <a href="https://github.com/GrowlyX/tailmux/releases/latest">Releases{{with .Site.Version}} · {{.}}{{end}}</a>
+    <a href="https://github.com/GrowlyX/tailmux/issues">Issues</a>
+    <a href="https://github.com/GrowlyX/tailmux/blob/main/LICENSE">BSD-3-Clause</a>
+  </nav>
+  <p>tailmux is an independent open-source project. Tailscale is a trademark of Tailscale Inc.</p>
 </footer>
 </body>
 </html>

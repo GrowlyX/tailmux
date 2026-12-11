@@ -5,7 +5,7 @@
   import { store } from "../lib/store.svelte";
   import { color, formatRate, timeLabel } from "../lib/format";
 
-  let { height = 96 }: { height?: number } = $props();
+  let { height = 96, embedded = false }: { height?: number; embedded?: boolean } = $props();
   const HISTORY = 120;
   const AXIS_W = 52;
   const AXIS_H = 14;
@@ -75,8 +75,10 @@
   const clipId = `clip-${Math.random().toString(36).slice(2)}`;
 </script>
 
-<div class="chart card">
+<div class="chart" class:card={!embedded} class:embedded>
+  {#if !embedded}
   <div class="title secondary">Throughput</div>
+  {/if}
   <div class="plot" bind:clientWidth={width} style:height="{height}px">
     <svg {width} {height}>
       <defs><clipPath id={clipId}><rect x="0" y="0" width={plotW} height={plotH} /></clipPath></defs>
@@ -105,6 +107,9 @@
 
 <style>
   .chart { padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+  .embedded { padding: 0; }
+  .embedded .grid { stroke-dasharray: none; stroke-opacity: .65; }
+  .embedded .label { font-size: 10px; }
   .title { font-size: 11px; font-weight: 500; }
   .plot { width: 100%; }
   svg { display: block; overflow: visible; }

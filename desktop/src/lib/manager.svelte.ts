@@ -8,6 +8,11 @@ import { store } from "./store.svelte";
 export const pages = ["overview", "tailnets", "devices", "exit-node", "settings", "logs"] as const;
 export type Page = (typeof pages)[number];
 
+export const pageIcons: Record<Page, string> = {
+  overview: "gauge", tailnets: "grid", devices: "computer", "exit-node": "globe", settings: "gear", logs: "terminal",
+};
+export const pageTitle = (page: Page) => (page[0].toUpperCase() + page.slice(1)).replace("-", " ");
+
 export function isPage(s: string | null | undefined): s is Page {
   return pages.includes(s as Page);
 }
@@ -69,9 +74,9 @@ export class Manager {
         get<string[] | null>("logs?n=300"),
       ]);
       this.peers = peers ?? [];
-      this.config = config;
       this.logs = logs ?? [];
-      if (resetForm) this.fillForm(config);
+      if (resetForm || !this.config) this.fillForm(config);
+      this.config = config;
     } catch {
       // The Store reports the daemon being down; nothing to add.
     }
@@ -175,7 +180,7 @@ export class Manager {
 
   async copy(s: string) {
     await invoke("copy_text", { text: s });
-    this.message = `Copied ${s}`;
+    this.message = "Copied to clipboard.";
   }
 }
 

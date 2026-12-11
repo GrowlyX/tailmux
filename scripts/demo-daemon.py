@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Serves a read-only fake of the daemon's API with tidy demo data: four
-tailnets with smooth throughput and a Mullvad exit node. It's what
-docs/panel-dark.png (and so the README banner) is rendered from.
+tailnets with smooth throughput and a Mullvad exit node. Used for the app, website and README screenshots.
 
 usage: scripts/demo-daemon.py [port]      (default 21099)
 then:  TAILMUX_API=http://127.0.0.1:21099 TailmuxBar --snapshot docs/panel-dark.png --dark
@@ -47,7 +46,7 @@ def status():
         "tun": {"interface": "utun7", "fake_range": "198.18.0.0/15", "dns": True, "exit_routes": True},
         "exit_node": EXIT,
         "tailnets": [
-            {"name": n, "enabled": True, "state": "Running", "suffix": s, "self_ips": ["100.64.0.1"],
+            {"name": n, "enabled": True, "state": "Running", "suffix": s, "self_ips": ["100.64.0.90"],
              "peers": p, "online": o, "routes": r}
             for n, s, (o, p), r, _, _ in TAILNETS
         ],
@@ -57,23 +56,62 @@ def status():
 def stats():
     return {"interval_ms": 1000, "tailnets": [
         {"name": n, "enabled": True, "state": "Running", "conns": 12, "rx_total": 1 << 30, "tx_total": 1 << 26,
-         "rx": series(peak, ph), "tx": series(peak / 20, ph)}
+         "rx": series(peak, ph), "tx": series(peak / 20, ph + 1.2)}
         for n, _, _, _, peak, ph in TAILNETS
     ]}
 
 
 def exit_nodes():
     node = {k: EXIT[k] for k in ("tailnet", "name", "fqdn", "online", "location")}
-    return {"current": EXIT, "nodes": [dict(node, id="n1", ips=["100.90.0.1"], mullvad=True, selected=True)]}
+    nodes = [{"id": "gateway", "tailnet": "home", "name": "gateway", "fqdn": "gateway.tail1234.ts.net",
+              "ips": ["100.64.0.2"], "online": True}]
+    for cc, country, city, code in [
+        ("de", "Germany", "Frankfurt", "fra"), ("jp", "Japan", "Tokyo", "tyo"),
+        ("se", "Sweden", "Stockholm", "sto"), ("se", "Sweden", "Gothenburg", "got"),
+        ("us", "United States", "New York", "nyc"),
+    ]:
+        name = f"{cc}-{code}-wg-001"
+        nodes.append(dict(node, id=name, name=name, fqdn=name + ".mullvad.ts.net", mullvad=True,
+                          selected=name == EXIT["name"], location={"country": country, "country_code": cc.upper(),
+                                                                  "city": city, "city_code": code}))
+    return {"current": EXIT, "nodes": nodes}
+
+
+def peers():
+    result = []
+    for tailnet, suffix, (online, total), routes, _, _ in TAILNETS:
+        for i in range(total):
+            name = ["db", "gateway", "atlas", "grafana", "storage", "media"][i] if i < 6 else f"worker-{i:02}"
+            result.append({"tailnet": tailnet, "name": name, "alias": f"{name}.{tailnet}", "fqdn": f"{name}.{suffix}",
+                           "ips": [f"100.64.0.{i + 1}"], "online": i < online, "routes": routes if i == 1 else []})
+    return result
+
+
+LOGS = [
+    "09:14:00 starting tailmux",
+    "09:14:01 work connected",
+    "09:14:02 home connected",
+    "09:14:03 lab connected",
+    "09:14:05 staging connected",
+    "09:14:07 DNS listening on 127.0.0.1:1053",
+    "09:14:12 connect db.work:5432 via work",
+    "09:14:15 socks media.home:443 via home",
+    "09:14:20 connect atlas.lab:22 via lab",
+    "09:14:23 connect db.staging:5432",
+    "09:14:24 socks grafana.work:443",
+    "09:14:29 connect db.home:22 via home",
+    "09:14:32 connect atlas.work:22 via work",
+    "09:14:39 socks storage.lab:443 via lab",
+]
 
 
 ROUTES = {
     "/status": status,
     "/stats": stats,
     "/exit-nodes": exit_nodes,
-    "/peers": lambda: [],
-    "/logs": lambda: [],
-    "/config": lambda: {"path": "/opt/homebrew/etc/tailmux/config.json", "state_dir": "/opt/homebrew/var/lib/tailmux", "config": {}},
+    "/peers": peers,
+    "/logs": lambda: LOGS,
+    "/config": lambda: {"path": "/opt/homebrew/etc/tailmux/config.json", "state_dir": "/opt/homebrew/var/lib/tailmux", "config": {"hostname": "studio", "tun": {"enabled": True}}},
 }
 
 

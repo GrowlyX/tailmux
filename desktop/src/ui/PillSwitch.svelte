@@ -2,11 +2,12 @@
   // A macOS-style switch.
   let {
     on,
+    label,
     tint = "var(--accent)",
     small = false,
     disabled = false,
     onchange,
-  }: { on: boolean; tint?: string; small?: boolean; disabled?: boolean; onchange: (on: boolean) => void } = $props();
+  }: { on: boolean; label?: string; tint?: string; small?: boolean; disabled?: boolean; onchange: (on: boolean) => void } = $props();
 </script>
 
 <button
@@ -16,7 +17,7 @@
   class:small
   role="switch"
   aria-checked={on}
-  aria-label={on ? "on" : "off"}
+  aria-label={label ?? (on ? "on" : "off")}
   {disabled}
   style:--tint={tint}
   onclick={(e) => { e.stopPropagation(); onchange(!on); }}

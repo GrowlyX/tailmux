@@ -34,9 +34,9 @@
   }
 </script>
 
-<svelte:window onclick={() => (menuFor = null)} />
+<svelte:window onclick={() => (menuFor = null)} onkeydown={(e) => { if (e.key === "Escape") menuFor = null; }} />
 
-<PageHeader title="Tailnets" subtitle="Each one is joined as its own device, all at once.">
+<PageHeader title="Tailnets" subtitle="{store.runningCount} of {store.tailnets.length} connected">
   <button class="btn prominent" onclick={() => (manager.showAdd = true)}><Icon name="plus" size={12} stroke={2.5} />Add tailnet</button>
 </PageHeader>
 <div class="scroll">
@@ -44,7 +44,7 @@
     {#each store.tailnets as t, i (t.name)}
       {@const c = color(i)}
       {@const s = store.stats[t.name]}
-      <div class="tcard">
+      <div class="tcard card">
         <div class="top">
           <span class="dot" style:background={running(t) ? c : "rgb(var(--fg-rgb) / 0.2)"}></span>
           <span class="name">{t.name}</span>
@@ -53,13 +53,13 @@
           {#if t.auth_url}
             <button class="btn prominent" onclick={() => manager.openLogin(t.auth_url!)}>Log in…</button>
           {/if}
-          <PillSwitch on={t.enabled} tint={c} onchange={(on) => store.setEnabled(t.name, on)} />
+          <PillSwitch label={t.name} disabled={store.pending.has(t.name)} on={t.enabled} tint={c} onchange={(on) => store.setEnabled(t.name, on)} />
           <span class="menu-wrap">
-            <button class="more" title="More" onclick={(e) => { e.stopPropagation(); menuFor = menuFor === t.name ? null : t.name; }}>
+            <button class="more" title="More actions for {t.name}" aria-expanded={menuFor === t.name} onclick={(e) => { e.stopPropagation(); menuFor = menuFor === t.name ? null : t.name; }}>
               <Icon name="ellipsis" size={16} stroke={1.6} />
             </button>
             {#if menuFor === t.name}
-              <div class="menu" role="menu">
+              <div class="menu" role="group" aria-label="Tailnet actions">
                 {#if t.suffix}<button onclick={() => manager.copy(t.suffix!)}>Copy MagicDNS suffix</button>{/if}
                 {#if t.self_ips?.[0]}<button onclick={() => manager.copy(t.self_ips![0])}>Copy this device's IP</button>{/if}
                 <hr />
@@ -106,7 +106,7 @@
   </div>
 </div>
 
-<dialog bind:this={addDialog} onclose={closeAdd} oncancel={closeAdd}>
+<dialog bind:this={addDialog} aria-label="Add a tailnet" onclose={closeAdd} oncancel={closeAdd}>
   <div class="sheet">
     <h2>Add a tailnet</h2>
     {#if manager.addedLoginURL}
@@ -132,7 +132,7 @@
   </div>
 </dialog>
 
-<dialog bind:this={confirmDialog} onclose={() => (confirm = null)} oncancel={() => (confirm = null)}>
+<dialog bind:this={confirmDialog} aria-label="Confirm tailnet action" onclose={() => (confirm = null)} oncancel={() => (confirm = null)}>
   <div class="sheet confirm">
     {#if confirm?.kind === "logout"}
       <h2>Log out of {confirm.name}?</h2>
@@ -154,12 +154,12 @@
 
 <style>
   .scroll { flex: 1; overflow-y: auto; min-height: 0; }
-  .list { display: flex; flex-direction: column; gap: 10px; padding: 0 24px 24px; }
-  .tcard { padding: 16px; border-radius: 12px; background: rgb(var(--fg-rgb) / 0.04); display: flex; flex-direction: column; gap: 10px; }
+  .list { display: flex; flex-direction: column; gap: 10px; padding-bottom: 8px; }
+  .tcard { padding: 16px; display: flex; flex-direction: column; gap: 10px; }
   .top { display: flex; align-items: center; gap: 10px; }
   .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
-  .name { font-size: 15px; font-weight: 600; }
-  .state { font-size: 12px; }
+  .name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+  .state { font-size: 11px; background: var(--surface); border-radius: 14px; padding: 4px 8px; white-space: nowrap; }
   .lock { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
   .lock-note { font-size: 12px; color: var(--orange); }
   .lock-cmd { display: flex; align-items: center; gap: 8px; font-size: 11px; }
@@ -174,14 +174,14 @@
   .menu button.danger { color: var(--red); }
   .menu button.danger:hover { color: #fff; }
   .menu hr { border: none; border-top: 1px solid var(--field-border); margin: 4px 6px; }
-  .details { display: flex; gap: 18px; flex-wrap: wrap; }
+  .details { display: grid; grid-template-columns: 1.5fr 1.25fr 1fr .65fr 1fr; gap: 10px; background: var(--surface); padding: 12px; border-radius: 9px; overflow-wrap: anywhere; }
   .detail { display: flex; flex-direction: column; gap: 2px; }
-  .dl { font-size: 10px; }
+  .dl { font-size: 11px; }
   .dv { font-size: 12px; }
   .routes { font-size: 11px; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .empty { padding: 40px; text-align: center; }
 
-  .sheet { width: 460px; padding: 24px; border-radius: 12px; background: var(--bg); box-shadow: 0 20px 60px rgb(0 0 0 / 0.3); display: flex; flex-direction: column; gap: 16px; }
+  .sheet { width: 460px; padding: 24px; border-radius: 12px; background: var(--pane); display: flex; flex-direction: column; gap: 16px; }
   .sheet.confirm { width: 380px; }
   h2 { margin: 0; font-size: 18px; font-weight: 700; }
   p { margin: 0; }

@@ -4,6 +4,7 @@ import (
 	"net"
 	"net/netip"
 	"testing"
+	"time"
 )
 
 // A service bound to one LAN address is found whichever address it is,
@@ -14,23 +15,31 @@ func TestDialLANFindsEachAddress(t *testing.T) {
 		t.Skip(err)
 	}
 	for _, ip := range ips {
-		ln, err := net.Listen("tcp", netip.AddrPortFrom(ip, 0).String())
-		if err != nil {
-			t.Fatal(err)
-		}
-		port := uint16(ln.Addr().(*net.TCPAddr).Port)
-		go func() {
-			if c, err := ln.Accept(); err == nil {
-				c.Close()
+		t.Run(ip.String(), func(t *testing.T) {
+			ln, err := net.Listen("tcp", netip.AddrPortFrom(ip, 0).String())
+			if err != nil {
+				t.Fatal(err)
 			}
-		}()
-		c, err := dialLAN(port)
-		ln.Close()
-		if err != nil {
-			t.Errorf("service on %v: %v", ip, err)
-			continue
-		}
-		c.Close()
+			defer ln.Close()
+			go func() {
+				if c, err := ln.Accept(); err == nil {
+					c.Close()
+				}
+			}()
+			c, err := dialLAN(uint16(ln.Addr().(*net.TCPAddr).Port))
+			if err != nil {
+				// Some VM bridges allow a bind but cannot route back to
+				// themselves. Verify the listener independently before
+				// attributing a failure to the address search.
+				probe, directErr := net.DialTimeout("tcp", ln.Addr().String(), 5*time.Second)
+				if directErr != nil {
+					t.Skipf("listener unreachable even by direct dial: %v", directErr)
+				}
+				probe.Close()
+				t.Fatal(err)
+			}
+			c.Close()
+		})
 	}
 }
 

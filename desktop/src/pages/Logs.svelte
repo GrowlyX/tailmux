@@ -1,12 +1,15 @@
 <script lang="ts">
   import { manager } from "../lib/manager.svelte";
   import PageHeader from "../ui/PageHeader.svelte";
+  import LogLine from "../ui/LogLine.svelte";
+  import Icon from "../ui/Icon.svelte";
 
   let box = $state<HTMLElement>();
+  let query = $state("");
   let stick = true;
-  // Follow new lines unless the user scrolled up to read.
+  let lines = $derived(manager.logs.filter(line => line.toLowerCase().includes(query.trim().toLowerCase())));
   $effect(() => {
-    manager.logs.length;
+    lines;
     if (box && stick) box.scrollTop = box.scrollHeight;
   });
   function onscroll() {
@@ -14,17 +17,19 @@
   }
 </script>
 
-<PageHeader title="Logs" subtitle="The service's recent activity, newest at the bottom.">
-  <button class="btn" onclick={() => manager.copy(manager.logs.join("\n"))}>Copy all</button>
+<PageHeader title="Logs" subtitle="{lines.length} entries · Newest at the bottom">
+  <input class="field" type="search" bind:value={query} placeholder="Filter logs" aria-label="Filter logs" />
+  <button class="btn" disabled={!lines.length} onclick={() => manager.copy(lines.join("\n"))}><Icon name="copy" />{query ? "Copy filtered" : "Copy all"}</button>
 </PageHeader>
-<div class="log mono selectable" bind:this={box} {onscroll}>
-  {#each manager.logs as line}
-    <div class="line" class:bad={line.includes("fail") || line.includes("error")}>{line}</div>
+<div class="log console selectable" bind:this={box} {onscroll}>
+  {#each lines as line}
+    <LogLine {line} />
+  {:else}
+    <div>{query ? "No matching entries" : "Waiting for service activity…"}</div>
   {/each}
 </div>
 
 <style>
-  .log { flex: 1; overflow: auto; min-height: 0; padding: 0 24px 16px; font-size: 11px; }
-  .line { white-space: pre-wrap; word-break: break-all; line-height: 1.45; padding: 0.5px 0; }
-  .bad { color: var(--orange); }
+  input { width: 185px; }
+  .log { flex: 1; overflow: auto; min-height: 0; padding: 14px 18px; }
 </style>

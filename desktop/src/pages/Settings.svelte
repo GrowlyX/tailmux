@@ -19,7 +19,7 @@
   let tunHelp = $derived(
     os === "windows"
       ? "Needs the tailmux service (it runs as a Windows service). Off leaves only the SOCKS5 and HTTP proxies."
-      : "Needs the service to run as root: install it below. Off leaves only the SOCKS5 and HTTP proxies.",
+      : "The service must run as root. Turn TUN off to use only the SOCKS5 and HTTP proxies.",
   );
   // Offer the installer when TUN is being turned on; it needs the
   // service. Offline is handled by the OfflineView instead.
@@ -52,7 +52,7 @@
     <section>
       <h3>Network</h3>
       <div class="group">
-        <div class="line"><span>TUN mode: reach tailnets from every app</span><span class="spacer"></span><PillSwitch on={manager.tun} onchange={(on) => (manager.tun = on)} /></div>
+        <div class="line"><span>TUN mode: reach tailnets from every app</span><span class="spacer"></span><PillSwitch label="TUN mode" on={manager.tun} onchange={(on) => (manager.tun = on)} /></div>
         <div class="help secondary">{tunHelp}</div>
         <div class="line"><button class="btn" onclick={() => manager.repair()} disabled={manager.busy}>Repair network</button><span class="help secondary">Re-applies routes and DNS and flushes the DNS cache.</span></div>
       </div>
@@ -73,7 +73,7 @@
     <section>
       <h3>Updates</h3>
       <div class="group">
-        <div class="line"><span>Install updates automatically</span><span class="spacer"></span><PillSwitch on={manager.autoUpdate} onchange={(on) => (manager.autoUpdate = on)} /></div>
+        <div class="line"><span>Install updates automatically</span><span class="spacer"></span><PillSwitch label="Install updates automatically" on={manager.autoUpdate} onchange={(on) => (manager.autoUpdate = on)} /></div>
         <div class="line"><span class="secondary">{updateLine}</span><span class="spacer"></span><button class="btn" onclick={() => manager.checkForUpdates()} disabled={manager.busy}>Check now</button></div>
       </div>
     </section>
@@ -81,7 +81,7 @@
     <section>
       <h3>App</h3>
       <div class="group">
-        <div class="line"><span>Start at login</span><span class="spacer"></span><PillSwitch on={manager.loginItem} onchange={(on) => manager.setLoginItem(on)} /></div>
+        <div class="line"><span>Start at login</span><span class="spacer"></span><PillSwitch label="Start at login" on={manager.loginItem} onchange={(on) => manager.setLoginItem(on)} /></div>
         <div class="line">
           <button class="btn" onclick={() => manager.restartService()} disabled={manager.busy}>Restart service</button>
           <button class="btn" onclick={() => invoke("quit")}>Quit tailmux</button>
@@ -108,15 +108,15 @@
 
 <style>
   .scroll { flex: 1; overflow-y: auto; min-height: 0; }
-  .form { display: flex; flex-direction: column; gap: 18px; padding: 0 24px 24px; max-width: 720px; }
+  .form { display: flex; flex-direction: column; gap: 18px; padding: 15px; background: var(--pane); border-radius: var(--radius); }
   .restart { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 10px; background: rgb(10 122 255 / 0.08); }
   .ric { color: var(--accent); display: flex; }
   section { display: flex; flex-direction: column; gap: 6px; }
-  h3 { margin: 0 0 2px 12px; font-size: 12px; font-weight: 600; color: var(--fg-2); text-transform: none; }
-  .group { border-radius: 10px; background: rgb(var(--fg-rgb) / 0.04); padding: 4px 12px; }
-  .line { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 4px 0; font-size: 13px; }
+  h3 { margin: 0 0 2px 4px; font-size: 13px; font-weight: 600; text-transform: none; }
+  .group { border-radius: 10px; background: var(--surface); padding: 4px 12px; }
+  .line { display: flex; align-items: center; gap: 12px; min-height: 40px; padding: 4px 0; font-size: 13px; }
   .line + .line, .help + .line { border-top: 1px solid rgb(var(--fg-rgb) / 0.06); }
-  .line input { max-width: 380px; margin-left: auto; }
+  .line input { max-width: 55%; margin-left: auto; background: var(--pane); }
   .help { font-size: 11px; padding: 0 0 8px; }
   .spacer { flex: 1; }
   .flabel { width: 60px; flex: none; }

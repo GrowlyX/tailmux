@@ -9,8 +9,8 @@
   let e = $derived(store.exit);
 </script>
 
-<PageHeader title="Exit node" subtitle="Send internet traffic through a device in one of your tailnets.">
-  <input class="field search" bind:value={query} placeholder="Search devices, countries and cities" type="search" autocomplete="off" />
+<PageHeader title="Exit node" subtitle="Route internet traffic through another device.">
+  <input class="field search" bind:value={query} aria-label="Search exit nodes" placeholder="Search devices, countries and cities" type="search" autocomplete="off" />
 </PageHeader>
 <div class="scroll">
   <div class="body">
@@ -36,19 +36,20 @@
     {#if !store.status?.tun}
       <div class="note secondary">Proxy mode: only apps using the SOCKS5 or HTTP proxy go through the exit node. Turn on TUN mode in Settings to cover every app.</div>
     {/if}
-    <ExitList {query} />
+    <div class="choices"><ExitList {query} /></div>
   </div>
 </div>
 
 <style>
   .search { width: 260px; }
   .scroll { flex: 1; overflow-y: auto; min-height: 0; }
-  .body { display: flex; flex-direction: column; gap: 12px; padding: 0 24px 24px; max-width: 720px; }
+  .body { display: flex; flex-direction: column; gap: 12px; padding: 14px; background: var(--pane); border-radius: var(--radius); }
+  .current, .choices { background: var(--surface); padding: 12px; border-radius: 10px; }
   .current { display: flex; align-items: center; gap: 12px; padding: 14px; }
   .ic { display: flex; color: var(--fg-2); flex: none; }
   .ic.on { color: var(--accent); }
   .ic.warn { color: var(--orange); }
-  .text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .text { overflow-wrap: anywhere; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
   .title { font-size: 14px; font-weight: 600; }
   .tn { font-weight: 400; font-size: 12px; }
   .sub { font-size: 12px; }

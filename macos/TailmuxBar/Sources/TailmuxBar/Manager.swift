@@ -14,9 +14,9 @@ enum Page: String, CaseIterable, Identifiable {
         case .overview: return "gauge.with.dots.needle.33percent"
         case .tailnets: return "circle.grid.3x3.fill"
         case .devices: return "desktopcomputer"
-        case .exitNode: return "arrow.up.forward.circle"
+        case .exitNode: return "globe"
         case .settings: return "gearshape"
-        case .logs: return "text.alignleft"
+        case .logs: return "terminal"
         }
     }
 }
@@ -83,9 +83,9 @@ final class Manager: ObservableObject {
             async let l = api.getLogs(300)
             let (peers, config, logs) = try await (p, c, l)
             self.peers = peers
+            if resetForm || self.config == nil { fillForm(from: config) }
             self.config = config
             self.logs = logs
-            if resetForm { fillForm(from: config) }
             if page == .exitNode { await store.refreshExitNodes() }
         } catch {
             // The Store reports the daemon being down; nothing to add.
@@ -209,7 +209,7 @@ final class Manager: ObservableObject {
     func copy(_ s: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
-        message = "Copied \(s)"
+        message = "Copied to clipboard."
     }
 }
 
@@ -231,6 +231,7 @@ final class MainWindowController {
                 backing: .buffered, defer: false)
             w.title = "tailmux"
             w.titlebarAppearsTransparent = true
+            w.titleVisibility = .hidden
             w.isReleasedWhenClosed = false
             w.contentMinSize = NSSize(width: 820, height: 520)
             w.contentViewController = NSHostingController(rootView: MainWindow(store: store, manager: m))

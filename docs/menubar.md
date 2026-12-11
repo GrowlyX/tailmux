@@ -35,6 +35,20 @@ the copy and set `TAILMUX_NO_APPLICATIONS=1`.
 - **Charts**: two minutes of per-tailnet throughput, plus a sparkline and the
   current rate on each row. Hover a row for its routes and byte totals.
 
+## Dashboard
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="macos-dark.png">
+  <img src="macos-light.png" width="980" alt="The macOS dashboard showing four connected tailnets and a Stockholm exit node">
+</picture>
+
+Click the gear in the panel to open the dashboard. The overview shows the
+last two minutes of traffic, one color per tailnet. Click a gauge to manage
+tailnets or browse devices. **All logs** opens the searchable service log.
+
+Press **⌘K** to find a page or device. Click a name or IP in Devices to copy
+it, or use the context menu to copy the full DNS name.
+
 To build it by hand, run `macos/build-app.sh`. It needs only the Command Line Tools.
 
 ## API
