@@ -93,6 +93,7 @@ struct FitWindow: NSViewRepresentable {
 struct ThroughputChart: View {
     @ObservedObject var store: Store
     var height: CGFloat = 96
+    var embedded = false
 
     private struct Line {
         var color: Color
@@ -109,15 +110,14 @@ struct ThroughputChart: View {
     var body: some View {
         let lines = makeLines()
         VStack(alignment: .leading, spacing: 4) {
-            HStack {
+            if !embedded {
                 Text("Throughput").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                Spacer()
             }
             Canvas { ctx, size in draw(lines, in: &ctx, size: size) }
                 .frame(height: height)
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+        .padding(embedded ? 0 : 10)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(embedded ? 0 : 0.04)))
     }
 
     private func makeLines() -> [Line] {
