@@ -367,23 +367,96 @@ func DialDirect(ctx context.Context, network string, ap netip.AddrPort) (net.Con
 	return d.DialContext(ctx, network, ap.String())
 }
 
-// lookupVia asks each nameserver in turn until one has addresses.
+// nameserverWait is how long lookupVia waits for an answer before it
+// asks the next nameserver, so a lost UDP packet costs this and not the
+// whole lookup.
+const nameserverWait = time.Second
+
+// lookupBudget limits a lookup when the caller gives no deadline.
+const lookupBudget = 5 * time.Second
+
+type lookupAnswer struct {
+	server int
+	ips    []netip.Addr
+	err    error
+}
+
+// lookupVia asks the nameservers in turn, one more each nameserverWait,
+// and keeps the earlier questions open. The first addresses to come back
+// win. A nameserver that fails without a timeout is not asked again.
 func lookupVia(ctx context.Context, name string, servers []netip.AddrPort, dial DialFunc) ([]netip.Addr, error) {
-	var lastErr error
-	for _, ap := range servers {
-		r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dial(ctx, network, ap)
-		}}
-		ips, err := r.LookupNetIP(ctx, "ip", name)
-		if err == nil && len(ips) > 0 {
-			for i := range ips {
-				ips[i] = ips[i].Unmap()
-			}
-			return ips, nil
-		}
-		lastErr = err
+	if _, ok := ctx.Deadline(); !ok {
+		var cancelBudget context.CancelFunc
+		ctx, cancelBudget = context.WithTimeout(ctx, lookupBudget)
+		defer cancelBudget()
 	}
-	return nil, lastErr
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	answers := make(chan lookupAnswer)
+	failed := make([]bool, len(servers))
+	next := 0
+	askNext := func() bool {
+		for range servers {
+			i := next
+			next = (next + 1) % len(servers)
+			if failed[i] {
+				continue
+			}
+			go func() {
+				ips, err := lookupOne(ctx, name, servers[i], dial)
+				select {
+				case answers <- lookupAnswer{server: i, ips: ips, err: err}:
+				case <-ctx.Done():
+				}
+			}()
+			return true
+		}
+		return false
+	}
+
+	var lastErr error
+	if !askNext() {
+		return nil, lastErr
+	}
+	tick := time.NewTicker(nameserverWait)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("lookup %s: %w", name, ctx.Err())
+		case <-tick.C:
+			askNext()
+		case a := <-answers:
+			if a.err == nil && len(a.ips) > 0 {
+				return a.ips, nil
+			}
+			lastErr = a.err
+			if isTimeout(a.err) {
+				continue
+			}
+			failed[a.server] = true
+			if !askNext() {
+				return nil, lastErr
+			}
+		}
+	}
+}
+
+func lookupOne(ctx context.Context, name string, ap netip.AddrPort, dial DialFunc) ([]netip.Addr, error) {
+	r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return dial(ctx, network, ap)
+	}}
+	ips, err := r.LookupNetIP(ctx, "ip", name)
+	for i := range ips {
+		ips[i] = ips[i].Unmap()
+	}
+	return ips, err
+}
+
+func isTimeout(err error) bool {
+	var de *net.DNSError
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &de) && de.IsTimeout)
 }
 
 func (m *Mux) cached(key string) ([]netip.Addr, bool) {

@@ -472,6 +472,9 @@ func forwardDNS(query []byte, network string, upstreams []netip.AddrPort, dial m
 	return nil
 }
 
+// failureTTL is how many seconds a resolver may keep a SERVFAIL from here.
+const failureTTL = 1
+
 // answerDNS answers tailnet names with their real addresses when those
 // are unambiguous, else with a fake address (see addrsFor). Names that
 // don't exist get NXDOMAIN, checked against the owning tailnet's own
@@ -574,6 +577,15 @@ func (e *Engine) answerDNS(query []byte, network string) []byte {
 		case q.Type == dnsmessage.TypeAAAA && ip.Is6() && !e.fake.Prefix().Contains(ip):
 			b.AAAAResource(rr, dnsmessage.AAAAResource{AAAA: ip.As16()})
 		}
+	}
+	if rh.RCode == dnsmessage.RCodeServerFailure {
+		// A resolver reads how long to keep a failure from this SOA record.
+		root := dnsmessage.MustNewName(".")
+		b.StartAuthorities()
+		b.SOAResource(
+			dnsmessage.ResourceHeader{Name: root, Class: dnsmessage.ClassINET, TTL: failureTTL},
+			dnsmessage.SOAResource{NS: root, MBox: root, MinTTL: failureTTL},
+		)
 	}
 	out, _ := b.Finish()
 	return out

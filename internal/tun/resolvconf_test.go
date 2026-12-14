@@ -329,5 +329,30 @@ func TestForwardDNS(t *testing.T) {
 		t.Errorf("forwarding took %v", d)
 	}
 	e.upstreams = func() []netip.AddrPort { return ups[:1] }
-	check("all upstreams down", e.answerDNS(query(), "udp"), dnsmessage.RCodeServerFailure, false)
+	failed := e.answerDNS(query(), "udp")
+	check("all upstreams down", failed, dnsmessage.RCodeServerFailure, false)
+	checkShortNegativeTTL(t, failed)
+}
+
+// checkShortNegativeTTL makes sure a failure carries an SOA record with a
+// short TTL. Without one, macOS keeps the failure for about 80 seconds.
+func checkShortNegativeTTL(t *testing.T, resp []byte) {
+	t.Helper()
+	var p dnsmessage.Parser
+	if _, err := p.Start(resp); err != nil {
+		t.Fatal(err)
+	}
+	p.SkipAllQuestions()
+	p.SkipAllAnswers()
+	auth, err := p.AllAuthorities()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(auth) != 1 {
+		t.Fatalf("authority records %v, want one SOA", auth)
+	}
+	soa, ok := auth[0].Body.(*dnsmessage.SOAResource)
+	if !ok || auth[0].Header.TTL != failureTTL || soa.MinTTL != failureTTL {
+		t.Fatalf("authority %+v, want SOA with TTL and minimum %d", auth[0], failureTTL)
+	}
 }
