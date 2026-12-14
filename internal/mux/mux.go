@@ -367,23 +367,49 @@ func DialDirect(ctx context.Context, network string, ap netip.AddrPort) (net.Con
 	return d.DialContext(ctx, network, ap.String())
 }
 
-// lookupVia asks each nameserver in turn until one has addresses.
+// nameserverWait is how long one nameserver gets before the next one is
+// asked, so a lost UDP packet costs this and not the whole lookup.
+const nameserverWait = time.Second
+
+// lookupVia asks each nameserver in turn until one has addresses. While
+// a nameserver timed out and ctx has time left, it asks them all again.
 func lookupVia(ctx context.Context, name string, servers []netip.AddrPort, dial DialFunc) ([]netip.Addr, error) {
 	var lastErr error
-	for _, ap := range servers {
-		r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dial(ctx, network, ap)
-		}}
-		ips, err := r.LookupNetIP(ctx, "ip", name)
-		if err == nil && len(ips) > 0 {
-			for i := range ips {
-				ips[i] = ips[i].Unmap()
+	for {
+		timedOut := false
+		for _, ap := range servers {
+			ips, err := lookupOne(ctx, name, ap, dial)
+			if err == nil && len(ips) > 0 {
+				return ips, nil
 			}
-			return ips, nil
+			lastErr = err
+			timedOut = timedOut || isTimeout(err)
+			if ctx.Err() != nil {
+				return nil, lastErr
+			}
 		}
-		lastErr = err
+		if !timedOut {
+			return nil, lastErr
+		}
 	}
-	return nil, lastErr
+}
+
+func lookupOne(ctx context.Context, name string, ap netip.AddrPort, dial DialFunc) ([]netip.Addr, error) {
+	ctx, cancel := context.WithTimeout(ctx, nameserverWait)
+	defer cancel()
+	r := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return dial(ctx, network, ap)
+	}}
+	ips, err := r.LookupNetIP(ctx, "ip", name)
+	for i := range ips {
+		ips[i] = ips[i].Unmap()
+	}
+	return ips, err
+}
+
+func isTimeout(err error) bool {
+	var de *net.DNSError
+	return errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &de) && de.IsTimeout)
 }
 
 func (m *Mux) cached(key string) ([]netip.Addr, bool) {
