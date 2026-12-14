@@ -97,6 +97,7 @@ signing device, and use what it prints as that tailnet's `auth_key`.
 | `exit_node` | none | `{"tailnet": "home", "node": "nas"}`: send that traffic through an [exit node](exit-nodes.md) instead |
 | `state_dir` | see [install](install.md) | Logins and fake-IP table |
 | `tun.enabled` | `false` | [TUN mode](tun.md) |
+| `tun.only` | `false` | Skip the SOCKS5 and HTTP listeners, including PAC and the local API. Requires TUN mode. [Tradeoffs](tun.md#running-without-proxies) |
 | `tun.peer_routes` | `true` | Route each tailnet device's address, for DNS names that point at one |
 | `tun.cgnat` | `false` | Route all of `100.64.0.0/10` in TUN mode |
 | `tun.resolver_port` | `0` | macOS only. Set a different DNS port in per-domain resolver files if another DNS client intercepts port 53. Zero keeps the system default. |

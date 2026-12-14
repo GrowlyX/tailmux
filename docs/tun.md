@@ -36,6 +36,33 @@ resolver files are preserved. `"no_dns": true` disables this DNS integration.
 With an [exit node](exit-nodes.md) selected, TUN mode also takes the rest
 of the internet into the TUN and sends it out through the exit node.
 
+## Running without proxies
+
+If another client already owns the proxy ports, or you only need TUN routing,
+set `tun.only` along with `tun.enabled`. For example, to reach a second
+tailnet by its full MagicDNS names while the official client handles the first:
+
+```json
+{
+  "tailnets": [{ "name": "work", "peer_only": true, "shields_up": true }],
+  "tun": { "enabled": true, "only": true, "peer_routes": false, "real_ips": false }
+}
+```
+
+The HTTP listener also serves the local API and PAC file. With it off, the
+dashboard and CLI commands such as `tailmux status` cannot talk to this
+daemon. Use the daemon logs for sign-in and restart it to apply config
+changes. An explicitly configured `dns` listener still runs.
+
+`peer_only` ignores subnet advertisements and the tailnet's DNS settings.
+It keeps the MagicDNS suffix but skips the local alias and search domain
+in the OS. Explicit pins still apply. The separate `peer_routes` and
+`real_ips` options above keep the original device IPs with the first client.
+
+On macOS, if a DNS client intercepts port 53, set `tun.resolver_port` to
+a port such as `10531`. This changes the port in tailmux's per-domain
+resolver files. The TUN still answers on port 53 for other resolvers.
+
 ## Safety
 
 - **Your LAN stays yours.** A subnet that overlaps a local network is skipped

@@ -50,6 +50,8 @@ func (u UpdatesConfig) AutoEnabled() bool  { return u.CheckEnabled() && (u.Auto 
 // TUNConfig turns on proxy-free mode: a virtual interface that carries
 // tailnet traffic for every app. Needs root.
 type TUNConfig struct {
+	// Only skips the SOCKS5 and HTTP listeners, including the local API.
+	Only bool `json:"only,omitempty"`
 	// ResolverPort overrides port 53 in macOS per-domain resolver files.
 	ResolverPort uint16 `json:"resolver_port,omitempty"`
 	Enabled      bool   `json:"enabled,omitempty"`
