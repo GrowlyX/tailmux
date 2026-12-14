@@ -73,8 +73,9 @@ type Options struct {
 func New(cfg *Config, o Options) *Mux {
 	m := &Mux{cfg: cfg, opts: o, byName: map[string]*Tailnet{}, cache: map[string]cacheEntry{}, verbose: o.Verbose}
 	m.direct.Timeout = 15 * time.Second
+	opts := tailnetOpts{stateDir: cfg.StateDir, verbose: o.Verbose, memStore: o.MemStore, pins: cfg.pins()}
 	for i, tc := range cfg.Tailnets {
-		t := newTailnet(tc, i, tailnetOpts{stateDir: cfg.StateDir, verbose: o.Verbose, memStore: o.MemStore}, m.rebuild)
+		t := newTailnet(tc, i, opts, m.rebuild)
 		if e := cfg.ExitNode; e != nil && e.Tailnet == tc.Name {
 			t.exitWant = e.Node
 		}

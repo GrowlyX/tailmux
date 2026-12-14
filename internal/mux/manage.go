@@ -63,7 +63,7 @@ func (m *Mux) AddTailnet(tc TailnetConfig) (*Tailnet, error) {
 		return nil, err
 	}
 	tc.State = state
-	t := newTailnet(tc, prio, tailnetOpts{stateDir: m.cfg.StateDir, verbose: m.opts.Verbose, memStore: m.opts.MemStore}, m.rebuild)
+	t := newTailnet(tc, prio, tailnetOpts{stateDir: m.cfg.StateDir, verbose: m.opts.Verbose, memStore: m.opts.MemStore, pins: m.cfg.pins()}, m.rebuild)
 	m.tailnets = append(m.tailnets, t)
 	m.byName[tc.Name] = t
 	ctx := m.ctx

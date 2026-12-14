@@ -48,6 +48,7 @@ const (
 )
 
 type darwinOS struct {
+	resolverPort uint16
 	// pinned are the scoped default routes setExit added.
 	pinned []scopedDefault
 	// rc, if set, points /etc/resolv.conf at tailmux. mDNSResponder
@@ -62,7 +63,7 @@ type scopedDefault struct {
 }
 
 func newOSConfig(cfg mux.TUNConfig) (osConfig, error) {
-	d := &darwinOS{}
+	d := &darwinOS{resolverPort: cfg.ResolverPort}
 	d.removeResolvers() // leftovers from a crash
 	runScutil("remove " + defaultResolverKey)
 	rc := newResolvConf(resolvConfPath)
@@ -223,6 +224,9 @@ func (d darwinOS) setDNS(ifname string, domains, searchDomains []string, server 
 		want[searchResolverFile] = true
 	}
 	body := []byte(resolverMarker + "nameserver " + server.String() + "\n")
+	if d.resolverPort != 0 {
+		body = append(body, []byte("port "+itoa(int(d.resolverPort))+"\n")...)
+	}
 	for _, dom := range domains {
 		// /etc/resolver has no form for the root domain.
 		if dom == "" || dom == rootDomain || strings.ContainsAny(dom, "/\\") {

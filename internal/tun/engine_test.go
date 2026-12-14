@@ -176,8 +176,20 @@ func TestEngine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.resolverPort = 10531
 	go e.Run(ctx)
 	os := osStack(t, ctx, ct)
+	t.Run("alternate DNS port", func(t *testing.T) {
+		dst := full(fake.DNS(), e.resolverPort)
+		c, err := gonet.DialUDP(os, nil, &dst, ipv4.ProtocolNumber)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		if ip, rc := dnsQuery(t, c, "web.alpha."); rc != dnsmessage.RCodeSuccess || !fake.Prefix().Contains(ip) {
+			t.Fatalf("alternate port: %v %v", ip, rc)
+		}
+	})
 
 	lookup := func(name string) (netip.Addr, dnsmessage.RCode) {
 		c, err := gonet.DialUDP(os, nil, &tcpip.FullAddress{Addr: tcpip.AddrFrom4(fake.DNS().As4()), Port: 53}, ipv4.ProtocolNumber)

@@ -234,6 +234,30 @@ func configPath() string {
 	return user
 }
 
+func startProxies(m *mux.Mux, cfg *mux.Config) error {
+	if cfg.TUN.Only {
+		if !cfg.TUN.Enabled {
+			return errors.New("tun.only requires TUN mode (tun.enabled or -tun)")
+		}
+		return nil
+	}
+	socksLn, err := net.Listen("tcp", cfg.SOCKS5)
+	if err != nil {
+		return err
+	}
+	httpLn, err := net.Listen("tcp", cfg.HTTP)
+	if err != nil {
+		socksLn.Close()
+		return err
+	}
+	go m.ServeSOCKS5(socksLn)
+	go (&http.Server{Handler: m.HTTPHandler(cfg.SOCKS5)}).Serve(httpLn)
+	log.Printf("socks5   %s", cfg.SOCKS5)
+	log.Printf("http     %s  (proxy, /status, /resolve, /proxy.pac)", cfg.HTTP)
+
+	return nil
+}
+
 func up(ctx context.Context, cfg *mux.Config, cfgPath string, verbose bool) error {
 	if cfg.TUN.Enabled && !privileged() {
 		return fmt.Errorf("tun mode needs root (Administrator on Windows): `sudo tailmux up -tun`, or install the service with `tailmux service install`")
@@ -256,16 +280,9 @@ func up(ctx context.Context, cfg *mux.Config, cfgPath string, verbose bool) erro
 		log.Printf("config: recording state directories: %v", err)
 	}
 
-	socksLn, err := net.Listen("tcp", cfg.SOCKS5)
-	if err != nil {
+	if err := startProxies(m, cfg); err != nil {
 		return err
 	}
-	httpLn, err := net.Listen("tcp", cfg.HTTP)
-	if err != nil {
-		return err
-	}
-	go m.ServeSOCKS5(socksLn)
-	go (&http.Server{Handler: m.HTTPHandler(cfg.SOCKS5)}).Serve(httpLn)
 	if cfg.DNS != "" {
 		pc, err := net.ListenPacket("udp", cfg.DNS)
 		if err != nil {
@@ -274,9 +291,6 @@ func up(ctx context.Context, cfg *mux.Config, cfgPath string, verbose bool) erro
 		go m.ServeDNS(pc)
 		log.Printf("dns      %s", cfg.DNS)
 	}
-	log.Printf("socks5   %s", cfg.SOCKS5)
-	log.Printf("http     %s  (proxy, /status, /resolve, /proxy.pac)", cfg.HTTP)
-
 	if err := m.Start(ctx); err != nil {
 		return err
 	}

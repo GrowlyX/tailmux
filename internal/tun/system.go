@@ -129,6 +129,7 @@ func (s *System) newDevice() (*Engine, error) {
 		dev.Close()
 		return nil, err
 	}
+	eng.resolverPort = s.cfg.TUN.ResolverPort
 	if s.cfg.TUN.RealIPs == nil || *s.cfg.TUN.RealIPs {
 		eng.routed = s.routed
 	}
