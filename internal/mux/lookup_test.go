@@ -13,7 +13,15 @@ import (
 // The TUN's DNS handler gives a lookup this long before it answers SERVFAIL.
 const tunLookupBudget = 5 * time.Second
 
-func udpServer(t *testing.T, answer bool, delay time.Duration) netip.AddrPort {
+type serverReply int
+
+const (
+	replyNone serverReply = iota
+	replyAddress
+	replyNameError
+)
+
+func udpServer(t *testing.T, reply serverReply, delay time.Duration) netip.AddrPort {
 	t.Helper()
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -27,7 +35,7 @@ func udpServer(t *testing.T, answer bool, delay time.Duration) netip.AddrPort {
 			if err != nil {
 				return
 			}
-			if !answer {
+			if reply == replyNone {
 				continue
 			}
 			var p dnsmessage.Parser
@@ -39,11 +47,15 @@ func udpServer(t *testing.T, answer bool, delay time.Duration) netip.AddrPort {
 			if err != nil {
 				continue
 			}
-			b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: h.ID, Response: true, RecursionAvailable: true})
+			rh := dnsmessage.Header{ID: h.ID, Response: true, RecursionAvailable: true}
+			if reply == replyNameError {
+				rh.RCode = dnsmessage.RCodeNameError
+			}
+			b := dnsmessage.NewBuilder(nil, rh)
 			b.StartQuestions()
 			b.Question(q)
 			b.StartAnswers()
-			if q.Type == dnsmessage.TypeA {
+			if reply == replyAddress && q.Type == dnsmessage.TypeA {
 				b.AResource(dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: 60}, dnsmessage.AResource{A: [4]byte{192, 0, 2, 1}})
 			}
 			msg, _ := b.Finish()
@@ -59,8 +71,8 @@ func dialLoopback(ctx context.Context, network string, ap netip.AddrPort) (net.C
 }
 
 func TestLookupViaUsesNextServerWhenFirstDropsQuery(t *testing.T) {
-	silent := udpServer(t, false, 0)
-	working := udpServer(t, true, 0)
+	silent := udpServer(t, replyNone, 0)
+	working := udpServer(t, replyAddress, 0)
 
 	ctx, cancel := context.WithTimeout(context.Background(), tunLookupBudget)
 	defer cancel()
@@ -75,7 +87,7 @@ func TestLookupViaUsesNextServerWhenFirstDropsQuery(t *testing.T) {
 }
 
 func TestLookupViaStopsAtDeadlineWhenNoServerAnswers(t *testing.T) {
-	servers := []netip.AddrPort{udpServer(t, false, 0), udpServer(t, false, 0)}
+	servers := []netip.AddrPort{udpServer(t, replyNone, 0), udpServer(t, replyNone, 0)}
 
 	ctx, cancel := context.WithTimeout(context.Background(), tunLookupBudget)
 	defer cancel()
@@ -90,7 +102,7 @@ func TestLookupViaStopsAtDeadlineWhenNoServerAnswers(t *testing.T) {
 
 func TestLookupViaKeepsSlowAnswerWhileAskingOthers(t *testing.T) {
 	const slowReply = 2500 * time.Millisecond
-	servers := []netip.AddrPort{udpServer(t, true, slowReply), udpServer(t, false, 0)}
+	servers := []netip.AddrPort{udpServer(t, replyAddress, slowReply), udpServer(t, replyNone, 0)}
 
 	ctx, cancel := context.WithTimeout(context.Background(), tunLookupBudget)
 	defer cancel()
@@ -104,7 +116,7 @@ func TestLookupViaKeepsSlowAnswerWhileAskingOthers(t *testing.T) {
 }
 
 func TestLookupViaStopsWithoutCallerDeadline(t *testing.T) {
-	servers := []netip.AddrPort{udpServer(t, false, 0), udpServer(t, false, 0)}
+	servers := []netip.AddrPort{udpServer(t, replyNone, 0), udpServer(t, replyNone, 0)}
 
 	start := time.Now()
 	if _, err := lookupVia(context.Background(), "github.com", servers, dialLoopback); err == nil {
@@ -112,5 +124,16 @@ func TestLookupViaStopsWithoutCallerDeadline(t *testing.T) {
 	}
 	if d := time.Since(start); d > lookupBudget+time.Second {
 		t.Fatalf("lookup took %v, want about %v", d, lookupBudget)
+	}
+}
+
+func TestLookupViaReportsTimeoutWhenOneServerSaysNoSuchName(t *testing.T) {
+	servers := []netip.AddrPort{udpServer(t, replyNameError, 0), udpServer(t, replyNone, 0)}
+
+	ctx, cancel := context.WithTimeout(context.Background(), tunLookupBudget)
+	defer cancel()
+	_, err := lookupVia(ctx, "github.com", servers, dialLoopback)
+	if err == nil || IsNotFound(err) {
+		t.Fatalf("got %v, want a timeout so the TUN answers SERVFAIL and not NXDOMAIN", err)
 	}
 }

@@ -424,10 +424,7 @@ func lookupVia(ctx context.Context, name string, servers []netip.AddrPort, dial 
 	for {
 		select {
 		case <-ctx.Done():
-			if lastErr == nil {
-				lastErr = fmt.Errorf("lookup %s: %w", name, ctx.Err())
-			}
-			return nil, lastErr
+			return nil, fmt.Errorf("lookup %s: %w", name, ctx.Err())
 		case <-tick.C:
 			askNext()
 		case a := <-answers:
