@@ -132,6 +132,17 @@ func TestDarwinSearchDomains(t *testing.T) {
 	}
 	set([]string{"home", "work"}, []string{"work", "home"})
 	check("search work home\n")
+	for _, port := range []uint16{10531, 0} {
+		d.resolverPort = port
+		set([]string{"home", "work"}, []string{"work", "home"})
+		want := resolverMarker + "nameserver 198.18.0.53\n"
+		if port != 0 {
+			want += "port 10531\n"
+		}
+		if got, err := os.ReadFile(filepath.Join(resolverDir, "work")); err != nil || string(got) != want {
+			t.Fatalf("resolver port %d: %q, %v", port, got, err)
+		}
+	}
 	// Reordering search domains must not depend on alphabetically sorted claims.
 	set([]string{"home", "work"}, []string{"home", "work"})
 	check("search home work\n")

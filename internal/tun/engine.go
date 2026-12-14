@@ -39,9 +39,10 @@ import (
 const offset = 16
 
 type Engine struct {
-	m    *mux.Mux
-	dev  wgtun.Device
-	fake *FakeIPs
+	resolverPort uint16
+	m            *mux.Mux
+	dev          wgtun.Device
+	fake         *FakeIPs
 	// routed, if set, reports whether ip is routed into the TUN; tailnet
 	// names whose real addresses are, and that no other tailnet claims,
 	// are answered with those instead of a fake IP. Nil: always fake.
@@ -240,9 +241,14 @@ func (e *Engine) target(dst netip.Addr, port uint16) (string, bool) {
 	return net.JoinHostPort(dst.String(), p), true
 }
 
+// Keep port 53 for resolvers that cannot specify a port, including resolv.conf.
+func (e *Engine) isDNS(dst netip.Addr, port uint16) bool {
+	return dst == e.fake.DNS() && (port == 53 || (e.resolverPort != 0 && port == e.resolverPort))
+}
+
 func (e *Engine) acceptTCP(r *tcp.ForwarderRequest) {
 	id := r.ID()
-	if addrOf(id.LocalAddress) == e.fake.DNS() && id.LocalPort == 53 {
+	if e.isDNS(addrOf(id.LocalAddress), id.LocalPort) {
 		// Resolvers retry over TCP when an answer is truncated.
 		var wq waiter.Queue
 		ep, terr := r.CreateEndpoint(&wq)
@@ -293,7 +299,7 @@ func (e *Engine) acceptUDP(r *udp.ForwarderRequest) bool {
 		return true
 	}
 	c := gonet.NewUDPConn(&wq, ep)
-	if dst == e.fake.DNS() && id.LocalPort == 53 {
+	if e.isDNS(dst, id.LocalPort) {
 		go e.serveDNS(c)
 		return true
 	}

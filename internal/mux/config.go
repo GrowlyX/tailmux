@@ -50,11 +50,13 @@ func (u UpdatesConfig) AutoEnabled() bool  { return u.CheckEnabled() && (u.Auto 
 // TUNConfig turns on proxy-free mode: a virtual interface that carries
 // tailnet traffic for every app. Needs root.
 type TUNConfig struct {
-	Enabled bool   `json:"enabled,omitempty"`
-	Name    string `json:"name,omitempty"`       // default: next free utunN (macOS), "tailmux0" (Linux)
-	MTU     int    `json:"mtu,omitempty"`        // default 1500
-	Range   string `json:"fake_range,omitempty"` // fake IPs handed out for tailnet names; default 198.18.0.0/15
-	CGNAT   bool   `json:"cgnat,omitempty"`      // also route 100.64.0.0/10; off by default so the official client keeps it
+	// ResolverPort overrides port 53 in macOS per-domain resolver files.
+	ResolverPort uint16 `json:"resolver_port,omitempty"`
+	Enabled      bool   `json:"enabled,omitempty"`
+	Name         string `json:"name,omitempty"`       // default: next free utunN (macOS), "tailmux0" (Linux)
+	MTU          int    `json:"mtu,omitempty"`        // default 1500
+	Range        string `json:"fake_range,omitempty"` // fake IPs handed out for tailnet names; default 198.18.0.0/15
+	CGNAT        bool   `json:"cgnat,omitempty"`      // also route 100.64.0.0/10; off by default so the official client keeps it
 	// PeerRoutes routes each tailnet device's own address (a /32) into the
 	// TUN, so names that resolve to one through ordinary DNS work too.
 	// Default true.

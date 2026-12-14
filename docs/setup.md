@@ -99,6 +99,7 @@ signing device, and use what it prints as that tailnet's `auth_key`.
 | `tun.enabled` | `false` | [TUN mode](tun.md) |
 | `tun.peer_routes` | `true` | Route each tailnet device's address, for DNS names that point at one |
 | `tun.cgnat` | `false` | Route all of `100.64.0.0/10` in TUN mode |
+| `tun.resolver_port` | `0` | macOS only. Set a different DNS port in per-domain resolver files if another DNS client intercepts port 53. Zero keeps the system default. |
 | `tun.real_ips` | `true` | Answer names with real `100.x` addresses unless another tailnet uses the same one ([why](tun.md#why-does-a-name-resolve-to-19818xx)) |
 | `tun.fake_range` | `198.18.0.0/15` | Where fake IPs come from, for addresses several tailnets use |
 | `tun.name` / `tun.mtu` / `tun.no_dns` | auto / 1500 / false | |
