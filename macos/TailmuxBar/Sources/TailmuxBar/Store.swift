@@ -152,7 +152,6 @@ final class Store: ObservableObject {
 
 /// The exit node list grouped the way the pickers show it: your own
 /// devices per tailnet, then located (Mullvad) nodes by country and city.
-/// The daemon already sorts the list in that order.
 struct ExitCatalog {
     struct Group: Identifiable {
         var id: String { tailnet }
@@ -194,7 +193,7 @@ struct ExitCatalog {
                 .contains { $0.lowercased().contains(q) }
         }
         for n in shown where n.location == nil {
-            if own.last?.tailnet == n.tailnet { own[own.count - 1].nodes.append(n) } else { own.append(Group(tailnet: n.tailnet, nodes: [n])) }
+            if let i = own.firstIndex(where: { $0.tailnet == n.tailnet }) { own[i].nodes.append(n) } else { own.append(Group(tailnet: n.tailnet, nodes: [n])) }
         }
         var tailnets: [String] = []
         for n in shown where n.location != nil && !tailnets.contains(n.tailnet) { tailnets.append(n.tailnet) }
