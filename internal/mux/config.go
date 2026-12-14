@@ -87,6 +87,9 @@ type ExitNodeConfig struct {
 var DefaultStateDir = ""
 
 type TailnetConfig struct {
+	// PeerOnly ignores advertised subnets and DNS settings. Only the
+	// MagicDNS suffix is installed in the OS, leaving short names alone.
+	PeerOnly   bool   `json:"peer_only,omitempty"`
 	Name       string `json:"name"`                  // short alias, used as host.<name>
 	AuthKey    string `json:"auth_key,omitempty"`    // literal, or "env:VAR"; empty prints a login URL
 	ControlURL string `json:"control_url,omitempty"` // empty for Tailscale SaaS; set for Headscale

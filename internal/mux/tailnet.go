@@ -119,11 +119,10 @@ func (t *Tailnet) start(ctx context.Context) error {
 		return err
 	}
 	t.lc = lc
-	// Accept subnet routes; that's the whole point. tsnet starts every
-	// node from default prefs, so shields-up has to be set again on each
-	// start too.
+	// tsnet starts with default preferences. Reapply the route and
+	// inbound policies on every start.
 	prefs := &ipn.MaskedPrefs{
-		Prefs:       ipn.Prefs{RouteAll: true},
+		Prefs:       ipn.Prefs{RouteAll: !t.cfg.PeerOnly},
 		RouteAllSet: true,
 	}
 	if t.cfg.ShieldsUp {
@@ -230,7 +229,7 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 		return false
 	}
 	noteNoLogsFromControl()
-	snap := Snapshot{Name: t.cfg.Name, Priority: t.priority, Running: st.BackendState == ipn.Running.String() && t.Enabled()}
+	snap := Snapshot{PeerOnly: t.cfg.PeerOnly, Name: t.cfg.Name, Priority: t.priority, Running: st.BackendState == ipn.Running.String() && t.Enabled()}
 	// With Tailnet Lock on, a device nobody has signed yet is logged in
 	// and "Running", but every other device drops its traffic. Don't claim
 	// anything for it until it's signed.
@@ -272,7 +271,7 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 		if l := ps.Location; l != nil {
 			p.Location = Location{Country: l.Country, CountryCode: l.CountryCode, City: l.City, CityCode: l.CityCode, Priority: l.Priority}
 		}
-		if ps.PrimaryRoutes != nil {
+		if !t.cfg.PeerOnly && ps.PrimaryRoutes != nil {
 			for _, r := range ps.PrimaryRoutes.All() {
 				if r.Bits() > 0 { // skip exit-node default routes
 					p.Routes = append(p.Routes, r)
@@ -282,8 +281,8 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 		snap.Peers = append(snap.Peers, p)
 	}
 	splitRes := map[string][]netip.AddrPort{}
-	dnsOK := false
-	if snap.Running {
+	dnsOK := t.cfg.PeerOnly
+	if snap.Running && !t.cfg.PeerOnly {
 		if dc, err := t.lc.DNSConfig(ctx); err == nil && dc != nil {
 			dnsOK = true
 			snap.OverrideDNS = len(dc.Resolvers) > 0
@@ -532,7 +531,7 @@ func (t *Tailnet) logout(ctx context.Context) error {
 	prefs.ControlURL = t.srv.ControlURL
 	prefs.Hostname = t.cfg.Hostname
 	prefs.WantRunning = t.Enabled()
-	prefs.RouteAll = true
+	prefs.RouteAll = !t.cfg.PeerOnly
 	prefs.ShieldsUp = t.cfg.ShieldsUp
 	if err := t.lc.Start(ctx, ipn.Options{UpdatePrefs: prefs, AuthKey: t.cfg.AuthKey}); err != nil {
 		return fmt.Errorf("%s: log in again: %w", t.cfg.Name, err)

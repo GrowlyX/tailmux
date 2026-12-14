@@ -11,6 +11,7 @@ import (
 // node's status and DNS config. Router decisions are pure functions of
 // a set of snapshots, which keeps them unit-testable.
 type Snapshot struct {
+	PeerOnly bool
 	Name     string   // configured name, e.g. "work"
 	Priority int      // lower wins ties; config order
 	Suffix   string   // MagicDNS suffix without dots, e.g. "tail1234.ts.net"
@@ -379,7 +380,9 @@ func (r *Router) Claims() (prefixes []netip.Prefix, domains []string) {
 		if !n.active() {
 			continue
 		}
-		domains = append(domains, n.Name)
+		if !n.PeerOnly {
+			domains = append(domains, n.Name)
+		}
 		if n.Suffix != "" {
 			domains = append(domains, n.Suffix)
 		}
@@ -429,7 +432,7 @@ func (r *Router) PeerAddrs() []netip.Prefix {
 func (r *Router) SearchDomains() []string {
 	var domains []string
 	for _, n := range r.nets {
-		if n.active() {
+		if n.active() && !n.PeerOnly {
 			domains = append(domains, n.Name)
 		}
 	}
