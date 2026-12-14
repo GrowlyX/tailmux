@@ -218,6 +218,7 @@ final class Manager: ObservableObject {
 @MainActor
 final class MainWindowController {
     static let shared = MainWindowController()
+    private static let toolbarID = "main"
     private var window: NSWindow?
     private var manager: Manager?
 
@@ -232,6 +233,10 @@ final class MainWindowController {
             w.title = "tailmux"
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
+            // An empty toolbar makes macOS size the title bar and center the
+            // window buttons in it. The SwiftUI toolbar row then matches it.
+            w.toolbar = NSToolbar(identifier: Self.toolbarID)
+            w.toolbarStyle = .unified
             w.isReleasedWhenClosed = false
             w.contentMinSize = NSSize(width: 820, height: 520)
             w.contentViewController = NSHostingController(rootView: MainWindow(store: store, manager: m))

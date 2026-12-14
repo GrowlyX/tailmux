@@ -8,8 +8,15 @@ struct MainWindow: View {
     @ObservedObject var manager: Manager
 
     var body: some View {
+        GeometryReader { proxy in
+            content(titleBarHeight: proxy.safeAreaInsets.top)
+        }
+        .sheet(isPresented: $manager.showAdd) { AddTailnetSheet(manager: manager) }
+    }
+
+    private func content(titleBarHeight: CGFloat) -> some View {
         VStack(spacing: 0) {
-            DashboardToolbar(store: store, manager: manager)
+            DashboardToolbar(store: store, manager: manager, height: max(titleBarHeight, DashboardToolbar.minHeight))
             HStack(spacing: Dashboard.gap) {
                 Sidebar(store: store, manager: manager)
                     .frame(width: 190)
@@ -43,7 +50,6 @@ struct MainWindow: View {
         }
         .background(Dashboard.canvas)
         .ignoresSafeArea(.container, edges: .top)
-        .sheet(isPresented: $manager.showAdd) { AddTailnetSheet(manager: manager) }
     }
 }
 

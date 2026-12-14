@@ -44,8 +44,12 @@ struct CapsuleButton: ButtonStyle {
 }
 
 struct DashboardToolbar: View {
+    /// The row height when the window has no title bar, as in snapshots.
+    static let minHeight: CGFloat = 48
+
     @ObservedObject var store: Store
     @ObservedObject var manager: Manager
+    var height: CGFloat = Self.minHeight
     @StateObject private var search = Flag()
     @StateObject private var refreshing = Flag()
 
@@ -73,7 +77,7 @@ struct DashboardToolbar: View {
         }
         .padding(.leading, 84) // space for the window controls
         .padding(.trailing, 12)
-        .frame(height: 48)
+        .frame(height: height)
         .overlay {
             Button { search.on = true } label: {
                 HStack(spacing: 8) {
