@@ -56,7 +56,10 @@ changes. An explicitly configured `dns` listener still runs.
 
 `peer_only` ignores subnet advertisements and the tailnet's DNS settings.
 It keeps the MagicDNS suffix but skips the local alias and search domain
-in the OS. Explicit pins still apply. The separate `peer_routes` and
+in the OS. With an IP or CIDR pin, the embedded client accepts subnet
+routes so it can reach the pinned destination. Tailmux only claims the
+pinned range, even if a gateway advertises a larger subnet.
+The separate `peer_routes` and
 `real_ips` options above keep the original device IPs with the first client.
 
 On macOS, if a DNS client intercepts port 53, set `tun.resolver_port` to

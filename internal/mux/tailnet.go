@@ -27,13 +27,14 @@ import (
 // Tailnet is one userspace Tailscale node joined to one tailnet. Many of
 // them live in one process, which is what the official client can't do.
 type Tailnet struct {
-	cfg      TailnetConfig
-	priority int
-	srv      *tsnet.Server
-	lc       *local.Client
-	onChange func()
-	traffic  traffic
-	disabled atomic.Bool
+	cfg          TailnetConfig
+	priority     int
+	acceptRoutes bool
+	srv          *tsnet.Server
+	lc           *local.Client
+	onChange     func()
+	traffic      traffic
+	disabled     atomic.Bool
 
 	startMu   sync.Mutex // serializes initialization and cleanup
 	started   bool       // tsnet cleans up its own failed Start
@@ -68,6 +69,7 @@ type Tailnet struct {
 }
 
 type tailnetOpts struct {
+	pins     Pins
 	stateDir string
 	verbose  bool
 	memStore bool // tests: keep node state in memory
@@ -77,7 +79,15 @@ func newTailnet(cfg TailnetConfig, priority int, o tailnetOpts, onChange func())
 	if cfg.State == "" {
 		cfg.State = cfg.Name
 	}
-	t := &Tailnet{cfg: cfg, priority: priority, onChange: onChange}
+	t := &Tailnet{cfg: cfg, priority: priority, onChange: onChange, acceptRoutes: !cfg.PeerOnly}
+	// tsnet needs the advertised route to dial a pinned IP or subnet.
+	// PeerOnly still keeps the full advertisement out of the router snapshot.
+	for _, name := range o.pins.Prefixes {
+		if name == cfg.Name {
+			t.acceptRoutes = true
+			break
+		}
+	}
 	t.snap = Snapshot{Name: cfg.Name, Priority: priority}
 	t.srv = &tsnet.Server{
 		Dir:        filepath.Join(o.stateDir, cfg.State),
@@ -122,7 +132,7 @@ func (t *Tailnet) start(ctx context.Context) error {
 	// tsnet starts with default preferences. Reapply the route and
 	// inbound policies on every start.
 	prefs := &ipn.MaskedPrefs{
-		Prefs:       ipn.Prefs{RouteAll: !t.cfg.PeerOnly},
+		Prefs:       ipn.Prefs{RouteAll: t.acceptRoutes},
 		RouteAllSet: true,
 	}
 	if t.cfg.ShieldsUp {
@@ -531,7 +541,7 @@ func (t *Tailnet) logout(ctx context.Context) error {
 	prefs.ControlURL = t.srv.ControlURL
 	prefs.Hostname = t.cfg.Hostname
 	prefs.WantRunning = t.Enabled()
-	prefs.RouteAll = !t.cfg.PeerOnly
+	prefs.RouteAll = t.acceptRoutes
 	prefs.ShieldsUp = t.cfg.ShieldsUp
 	if err := t.lc.Start(ctx, ipn.Options{UpdatePrefs: prefs, AuthKey: t.cfg.AuthKey}); err != nil {
 		return fmt.Errorf("%s: log in again: %w", t.cfg.Name, err)
