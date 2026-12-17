@@ -56,6 +56,9 @@ type Tailnet struct {
 	// split-DNS domain -> resolver addresses, for names we resolve
 	// ourselves; globalResolvers holds the OverrideDNS nameservers
 	splitRes map[string][]netip.AddrPort
+	// extraRecs holds the control server's ExtraRecords (name -> addresses),
+	// which MagicDNS answers before forwarding to any nameserver.
+	extraRecs map[string][]netip.Addr
 
 	lock *LockStatus // nil until known, or when Tailnet Lock is off
 
@@ -291,6 +294,7 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 		snap.Peers = append(snap.Peers, p)
 	}
 	splitRes := map[string][]netip.AddrPort{}
+	extraRecs := map[string][]netip.Addr{}
 	dnsOK := t.cfg.PeerOnly
 	if snap.Running && !t.cfg.PeerOnly {
 		if dc, err := t.lc.DNSConfig(ctx); err == nil && dc != nil {
@@ -299,6 +303,15 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 			for _, r := range dc.Resolvers {
 				if ap, ok := r.IPPort(); ok {
 					splitRes[globalResolvers] = append(splitRes[globalResolvers], ap)
+				}
+			}
+			for _, rec := range dc.ExtraRecords {
+				if rec.Type != "" && rec.Type != "A" && rec.Type != "AAAA" {
+					continue
+				}
+				if ip, err := netip.ParseAddr(rec.Value); err == nil {
+					n := normName(rec.Name)
+					extraRecs[n] = append(extraRecs[n], ip)
 				}
 			}
 			for dom, res := range dc.Routes {
@@ -323,7 +336,7 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 	if snap.Running && !dnsOK {
 		// A slow DNS-config fetch shouldn't drop split-DNS routing;
 		// keep the last known config until the next refresh.
-		snap.SplitDNS, splitRes = t.snap.SplitDNS, t.splitRes
+		snap.SplitDNS, splitRes, extraRecs = t.snap.SplitDNS, t.splitRes, t.extraRecs
 	}
 	if snap.Running && !dnsOK || snap.Reconnecting {
 		snap.OverrideDNS = t.snap.OverrideDNS
@@ -334,6 +347,7 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 	t.authURL = st.AuthURL
 	t.selfIPs = st.TailscaleIPs
 	t.splitRes = splitRes
+	t.extraRecs = extraRecs
 	t.err = ""
 	if lock.needsSignature() && !t.lock.needsSignature() {
 		t.logf("Tailnet Lock: this device needs a signature; on a signing device run: %s", lock.SignCommand)
@@ -565,6 +579,9 @@ func (t *Tailnet) logout(ctx context.Context) error {
 // a resolver that only exists inside the tailnet.
 // Everything else (MagicDNS, ExtraRecords) uses the node's resolver.
 func (t *Tailnet) Resolve(ctx context.Context, name string) ([]netip.Addr, error) {
+	if ips := t.extraRecord(name); len(ips) > 0 {
+		return ips, nil
+	}
 	if res := t.Resolvers(name); len(res) > 0 {
 		return t.resolveVia(ctx, name, res)
 	}
@@ -590,6 +607,17 @@ func (t *Tailnet) Resolve(ctx context.Context, name string) ([]netip.Addr, error
 		return nil, firstErr
 	}
 	return out, nil
+}
+
+// extraRecord returns the control server's ExtraRecords for name, the way
+// MagicDNS answers them ahead of split DNS and global nameservers: with
+// "override local DNS" on (Headscale's default), Resolvers would
+// otherwise send the name to the upstream nameservers, which return its
+// public address instead of the tailnet one.
+func (t *Tailnet) extraRecord(name string) []netip.Addr {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return slices.Clone(t.extraRecs[normName(name)])
 }
 
 // ownName reports whether name is under this tailnet's MagicDNS suffix;
