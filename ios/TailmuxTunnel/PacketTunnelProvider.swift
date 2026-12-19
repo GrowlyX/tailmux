@@ -5,10 +5,6 @@ import TailmuxCore
 /// tunnel carries what they claim. Everything else stays on the normal
 /// network unless an exit node is picked.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
-    override func handleAppMessage(_ messageData: Data) async -> Data? {
-        await PrivateAPI.handle(messageData)
-    }
-
     /// Packet tunnels are killed above about 50 MB; leave room for the
     /// Go runtime and the system's own allocations.
     private static let goMemoryLimit: Int64 = 36 << 20
@@ -124,6 +120,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     static func mask(_ bits: Int) -> String {
         let m: UInt32 = bits == 0 ? 0 : ~UInt32(0) << (32 - UInt32(bits))
         return [24, 16, 8, 0].map { String((m >> UInt32($0)) & 0xff) }.joined(separator: ".")
+    }
+
+    override func handleAppMessage(_ messageData: Data) async -> Data? {
+        await PrivateAPI.handle(messageData)
     }
 
     private func tunnelError(_ msg: String) -> NSError {

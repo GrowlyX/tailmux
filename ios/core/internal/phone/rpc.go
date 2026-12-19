@@ -1,4 +1,4 @@
-package main
+package phone
 
 import (
 	"bytes"
@@ -32,7 +32,7 @@ var allowed = regexp.MustCompile(`^(GET (status|stats|peers|exit-nodes|resolve)|
 
 // Reuse the daemon's JSON handlers in memory. Only origin-form requests
 // are permitted, so the proxy and LocalAPI are unreachable.
-func dispatch(ctx context.Context, m *mux.Mux, msg []byte) reply {
+func Dispatch(ctx context.Context, m *mux.Mux, msg []byte) reply {
 	var r request
 	if len(msg) > 65536 || json.Unmarshal(msg, &r) != nil {
 		return reply{400, []byte("Invalid message")}

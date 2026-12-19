@@ -35,9 +35,10 @@ import (
 func main() {}
 
 type instance struct {
-	cancel   context.CancelFunc
-	m        *mux.Mux
-	sys      *tun.System
+	cancel context.CancelFunc
+	m      *mux.Mux
+	sys    *tun.System
+
 	ctx      context.Context
 	requests sync.WaitGroup
 }
