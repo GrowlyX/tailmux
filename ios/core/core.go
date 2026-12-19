@@ -42,12 +42,13 @@ import (
 func main() {}
 
 type instance struct {
-	cancel  context.CancelFunc
-	m       *mux.Mux
-	sys     *tun.System
-	lns     []io.Closer
-	logf    *os.File
 	workers sync.WaitGroup
+
+	cancel context.CancelFunc
+	m      *mux.Mux
+	sys    *tun.System
+	lns    []io.Closer
+	logf   *os.File
 }
 
 var (
@@ -138,6 +139,11 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 	m := mux.New(cfg, mux.Options{})
 	m.ConfigPath = path
 	inst.m = m
+	if fd >= 0 && nextPolicy != nil {
+		if err := m.ConfigureDemand(*nextPolicy); err != nil {
+			return nil, err
+		}
+	}
 	if err := m.PinStates(); err != nil {
 		log.Printf("config: recording state directories: %v", err)
 	}
@@ -187,11 +193,13 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 	}
 	// Tailnets that need a login keep trying in the background; the app
 	// shows their login links from /status.
-	inst.workers.Go(func() {
+	inst.workers.Add(1)
+	go func() {
+		defer inst.workers.Done()
 		if err := m.Start(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			log.Printf("start: %v", err)
 		}
-	})
+	}()
 	log.Printf("tailmux %s on iOS: http %s, socks5 %s, tun %v", mux.Version, cfg.HTTP, cfg.SOCKS5, fd >= 0)
 	return inst, nil
 }
@@ -200,13 +208,13 @@ func (i *instance) stop() {
 	if i.cancel != nil {
 		i.cancel()
 	}
+	i.workers.Wait()
 	if i.sys != nil {
 		i.sys.Close()
 	}
 	for _, l := range i.lns {
 		l.Close()
 	}
-	i.workers.Wait()
 	if i.m != nil {
 		i.m.Close()
 	}

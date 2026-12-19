@@ -15,6 +15,7 @@ enum RunMode: String {
 /// VPN (the simulator, or before it's installed), a copy in the app.
 @MainActor @Observable
 final class Phone {
+    private(set) var rules = DemandRules()
     private(set) var onDemand = false
     private(set) var savingRules = false
     var vpnInstalled = false
@@ -87,7 +88,7 @@ final class Phone {
         guard let manager else { return }
         stopInApp()
         do {
-            try manager.connection.startVPNTunnel()
+            try manager.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)])
             UserDefaults.standard.removeObject(forKey: "vpnPaused")
         } catch {
             vpnError = Phone.describe(error)
@@ -107,19 +108,26 @@ final class Phone {
         }
     }
 
-    func setOnDemand(_ enabled: Bool) async {
+    func setOnDemand(_ enabled: Bool, rules edited: DemandRules? = nil) async {
         guard let manager, !savingRules else { return }
         savingRules = true
         defer { savingRules = false }
         vpnError = nil
         do {
-            let rule = NEOnDemandRuleConnect()
-            rule.interfaceTypeMatch = .any
-            manager.onDemandRules = enabled ? [rule] : []
+            var next = edited ?? rules
+            next.enabled = enabled
+            guard let proto = manager.protocolConfiguration as? NETunnelProviderProtocol else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            var config = proto.providerConfiguration ?? [:]
+            config["rules"] = try JSONEncoder().encode(next)
+            proto.providerConfiguration = config
+            manager.protocolConfiguration = proto
+            manager.onDemandRules = enabled ? next.vpnRules() : []
             manager.isOnDemandEnabled = enabled
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
-            onDemand = manager.isOnDemandEnabled
+            watch()
             if onDemand { UserDefaults.standard.removeObject(forKey: "vpnPaused") }
         } catch {
             vpnError = Self.describe(error)
@@ -136,6 +144,8 @@ final class Phone {
 
     private func watch() {
         onDemand = manager?.isOnDemandEnabled ?? false
+        rules = DemandRules.load(manager?.protocolConfiguration)
+        rules.enabled = onDemand
         vpnStatus = manager?.connection.status ?? .invalid
         guard observer == nil else { return }
         observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
@@ -187,7 +197,7 @@ final class Phone {
     func ensureRunning() {
         guard PhoneConfig.exists else { return }
         if vpnInstalled {
-            guard !UserDefaults.standard.bool(forKey: "vpnPaused") else { return }
+            guard !onDemand, !UserDefaults.standard.bool(forKey: "vpnPaused") else { return }
             if vpnStatus == .disconnected || vpnStatus == .invalid { connectVPN() }
         } else {
             startInApp()

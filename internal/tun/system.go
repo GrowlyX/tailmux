@@ -492,6 +492,11 @@ func (s *System) reconcileLocked(forceRoutes, forceDNS bool) {
 	}
 	r := s.m.Router()
 	prefixes, domains := r.Claims()
+	if extra := s.m.DemandDomains(); len(extra) > 0 {
+		domains = append(slices.Clone(domains), extra...)
+		slices.Sort(domains)
+		domains = slices.Compact(domains)
+	}
 	searchDomains := r.SearchDomains()
 	// Devices' own addresses: a name in public DNS pointing at a tailnet
 	// device (grafana.example.com -> 100.x) has to land here too. A /32

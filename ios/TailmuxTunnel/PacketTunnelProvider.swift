@@ -5,12 +5,13 @@ import TailmuxCore
 /// The phone's VPN: tailmux runs here, joined to every tailnet, and the
 /// tunnel carries what they claim. Everything else stays on the normal
 /// network unless an exit node is picked.
-final class PacketTunnelProvider: NEPacketTunnelProvider {
+final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// Packet tunnels are killed above about 50 MB; leave room for the
     /// Go runtime and the system's own allocations.
     private static let goMemoryLimit: Int64 = 36 << 20
 
     // All mutable state below belongs to applyQueue.
+    private var rules = DemandRules()
     private var monitor: NWPathMonitor?
     private var lastPath: [NWInterface.InterfaceType]?
     private var desired: TunnelSettings?
@@ -27,22 +28,48 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         // The utun only exists once settings are set. Start with just the
         // fake range; tailmux sends the full set as it learns routes.
-        try await setTunnelNetworkSettings(Self.initialSettings())
+        let config = DemandRules.load(protocolConfiguration)
+        let initial = Self.initialSettings()
+        if config.enabled {
+            let domains = Set(config.domains(config.wifi).keys).union(config.domains(config.cellular).keys)
+            if !domains.isEmpty {
+                let dns = NEDNSSettings(servers: ["198.18.0.53"])
+                dns.matchDomains = domains.sorted()
+                initial.dnsSettings = dns
+            }
+        }
+        try await setTunnelNetworkSettings(initial)
         let fd = TailmuxFindTunnelFD()
         guard fd >= 0 else { throw tunnelError("Couldn't find the tunnel's file descriptor.") }
 
-        applyQueue.sync {
-            let watcher = NWPathMonitor()
-            monitor = watcher
-            watcher.pathUpdateHandler = { [weak self, weak watcher] path in
-                guard let self, let watcher, watcher === self.monitor else { return }
-                let types: [NWInterface.InterfaceType] = [.wifi, .cellular, .wiredEthernet]
-                let active = path.status == .satisfied ? types.filter(path.usesInterfaceType) : []
-                defer { self.lastPath = active }
-                guard !active.isEmpty, let old = self.lastPath, active != old else { return }
-                self.repair()
+        let manual = options?["manual"] as? Bool == true
+        let ready: Bool = await withCheckedContinuation { continuation in
+            applyQueue.async { [self] in
+                self.rules = config
+                let watcher = NWPathMonitor()
+                self.monitor = watcher
+                watcher.pathUpdateHandler = { [weak self, weak watcher] path in
+                    guard let self, let watcher, watcher === self.monitor else { return }
+                    let types: [NWInterface.InterfaceType] = [.wifi, .cellular, .wiredEthernet]
+                    let active = path.status == .satisfied ? types.filter(path.usesInterfaceType) : []
+                    let old = self.lastPath
+                    self.lastPath = active
+                    if old == nil {
+                        continuation.resume(returning: self.select(active, manual: manual))
+                    } else if !active.isEmpty && active != old {
+                        guard self.select(active, manual: false) else {
+                            self.fail("Could not apply the network rule.")
+                            return
+                        }
+                        self.repair()
+                    }
+                }
+                watcher.start(queue: self.applyQueue)
             }
-            watcher.start(queue: applyQueue)
+        }
+        guard ready else {
+            applyQueue.sync { clear() }
+            throw tunnelError("Could not select tailnets for this network.")
         }
         TailmuxSetMemoryLimit(Self.goMemoryLimit)
         let me = Unmanaged.passUnretained(self).toOpaque()
@@ -85,6 +112,23 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         applyQueue.async {
             self.asleep = false
             self.repair()
+        }
+    }
+
+    private func select(_ active: [NWInterface.InterfaceType], manual: Bool) -> Bool {
+        if !rules.enabled { return TailmuxDemand(nil) == 0 }
+        let rule = active.contains(.wifi) ? rules.wifi :
+            (active.contains(.cellular) ? rules.cellular : DemandRules.Interface())
+        let domains = rules.domains(rule)
+        var policy: [String: Any] = ["domains": domains]
+        if active.isEmpty || (!manual && !domains.isEmpty) {
+            policy["selected"] = [String]()
+        } else if let names = rule.selected {
+            policy["selected"] = names.sorted()
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: policy) else { return false }
+        return String(decoding: data, as: UTF8.self).withCString {
+            TailmuxDemand(UnsafeMutablePointer(mutating: $0)) == 0
         }
     }
 

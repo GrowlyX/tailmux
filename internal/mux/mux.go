@@ -22,6 +22,8 @@ const mdnsDomain = "local"
 // Mux joins every configured tailnet at once and routes each connection
 // to the tailnet that owns its destination.
 type Mux struct {
+	demand *demandState
+
 	cfg      *Config
 	opts     Options
 	tmu      sync.RWMutex // guards tailnets, byName, ctx
@@ -96,6 +98,12 @@ func (m *Mux) Start(ctx context.Context) error {
 	m.tmu.Lock()
 	m.ctx = ctx
 	m.tmu.Unlock()
+	if d := m.demand; d != nil {
+		d.Lock()
+		defer d.Unlock()
+		go m.sampleTraffic(ctx)
+		return m.applyDemand()
+	}
 	list := m.list()
 	var wg sync.WaitGroup
 	errs := make([]error, len(list))

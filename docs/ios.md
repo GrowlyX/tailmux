@@ -132,3 +132,23 @@ Turning off the VPN in the app should clear On Demand and stay off
 after reopening. Compare physical footprint and idle energy in
 Instruments with one and two networks. The Go memory target is soft
 and excludes native allocations.
+
+### Selecting tailnets
+
+In Settings > VPN On Demand choose Always, Never or Do Nothing separately
+for Wi-Fi and cellular. Only On and Except On match Wi-Fi names exactly,
+one per line. Choose all tailnets or a subset per interface. Save and
+reconnect to use the new rules. A configured exit node also needs its
+own tailnet. Manual switches during an automatic session are temporary.
+
+Sign in to both tailnets before setting up MagicDNS. On a Do Nothing
+interface, enable detection and save the learned suffixes. iOS evaluates
+those domains when disconnected. Once the tunnel starts, the first DNS
+query through it wakes just the matching node. A second suffix can wake
+another node. Shared or unknown suffixes are skipped. Cached answers,
+apps using their own DNS and literal IPs can bypass this trigger.
+A cold lookup may need a retry while the node connects.
+
+On a device, try two distinct suffixes from Safari with the VPN initially
+off. Check the node list after each lookup, then test a manual disable.
+Repeat across Wi-Fi and cellular, including a listed and unlisted SSID.

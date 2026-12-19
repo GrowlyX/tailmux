@@ -160,6 +160,9 @@ func (m *Mux) saveDisabled() error {
 // SetEnabled takes a tailnet down (like `tailscale down`) or back up.
 // A disabled tailnet keeps its login but routes nothing.
 func (m *Mux) SetEnabled(ctx context.Context, name string, on bool) error {
+	if m.demand != nil {
+		return m.toggleDemand(ctx, name, on)
+	}
 	t := m.get(name)
 	if t == nil {
 		return os.ErrNotExist

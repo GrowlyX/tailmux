@@ -62,14 +62,11 @@ struct SettingsView: View {
                 }
                 .accessibilityIdentifier("vpn-toggle")
                 .disabled(phone.savingRules)
-                Toggle("Connect On Demand", isOn: Binding(
-                    get: { phone.onDemand },
-                    set: { enabled in Task { await phone.setOnDemand(enabled) } }
-                ))
-                .disabled(phone.savingRules)
-                .accessibilityIdentifier("vpn-on-demand")
-                Text("Connect automatically on any network. Turning the VPN off here also disables On Demand.")
-                    .font(.caption).foregroundStyle(.secondary)
+                NavigationLink {
+                    DemandView(rules: phone.rules)
+                } label: {
+                    LabeledContent("VPN On Demand", value: phone.onDemand ? "On" : "Off")
+                }
             } else {
                 Button("Install VPN") {
                     Task { if await phone.installVPN() { phone.connectVPN() } }
