@@ -302,7 +302,7 @@ func up(ctx context.Context, cfg *mux.Config, cfgPath string, verbose bool) erro
 		defer sys.Close()
 		m.Repair = func() { sys.Repair("requested") }
 		m.TUNStatus = func() any {
-			return map[string]any{"interface": sys.Interface(), "fake_range": sys.FakeIPs().Prefix().String(), "dns": sys.DNSActive(), "exit_routes": sys.ExitActive()}
+			return map[string]any{"interface": sys.Interface(), "fake_range": sys.FakeIPs().Prefix().String(), "dns": sys.DNSActive(), "exit_routes": sys.ExitActive(), "exit_ipv6": sys.ExitIPv6()}
 		}
 	}
 	names := make([]string, 0, len(cfg.Tailnets))

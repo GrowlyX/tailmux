@@ -36,7 +36,8 @@ type osConfig interface {
 	flushDNS()
 	// setExit sends (or stops sending) everything into the TUN, for an
 	// exit node. tsnet's own traffic must keep using the real network.
-	setExit(ifname string, on bool) error
+	// It reports whether IPv6 goes into the TUN too.
+	setExit(ifname string, on bool) (v6 bool, err error)
 	close(ifname string) error
 }
 
@@ -62,6 +63,7 @@ type System struct {
 	searchDomains []string
 	dnsActive     bool
 	exit          bool
+	exitV6        bool // the exit node's IPv6 goes into the TUN
 	skipped       map[netip.Prefix]bool
 	cancel        context.CancelFunc
 	done          chan struct{}
@@ -72,6 +74,7 @@ type systemState struct {
 	ifname    string
 	dnsActive bool
 	exit      bool
+	exitV6    bool
 }
 
 // Start creates the TUN device and starts routing tailnet traffic
@@ -133,6 +136,7 @@ func (s *System) newDevice() (*Engine, error) {
 	if s.cfg.TUN.RealIPs == nil || *s.cfg.TUN.RealIPs {
 		eng.routed = s.routed
 	}
+	eng.noIPv6 = s.exitLeaksIPv6
 	if f, ok := s.os.(interface{ dnsUpstreams() []netip.AddrPort }); ok {
 		eng.upstreams = f.dnsUpstreams
 	}
@@ -164,7 +168,7 @@ func (d *systemDevice) Close() error {
 	}
 	s.dev = nil
 	s.dnsActive = false
-	s.exit = false
+	s.exit, s.exitV6 = false, false
 	s.useLocalDNS(false)
 	s.publishState()
 	s.domains = nil
@@ -429,7 +433,7 @@ func (s *System) state() systemState {
 }
 
 func (s *System) publishState() {
-	s.stateNow.Store(&systemState{ifname: s.ifname, dnsActive: s.dnsActive, exit: s.exit})
+	s.stateNow.Store(&systemState{ifname: s.ifname, dnsActive: s.dnsActive, exit: s.exit, exitV6: s.exitV6})
 }
 
 // routed reports whether ip is inside a route sent into the TUN now.
@@ -520,12 +524,18 @@ func (s *System) reconcileLocked(forceRoutes, forceDNS bool) {
 	// every name here, where supported.
 	exit := s.m.ExitNode() != nil
 	if forceRoutes || exit != s.exit {
-		if err := s.os.setExit(ifname, exit); err != nil {
+		v6, err := s.os.setExit(ifname, exit)
+		if err != nil {
 			log.Printf("tun: exit node routes: %v", err)
 		} else if exit != s.exit {
 			log.Printf("tun: %s", map[bool]string{true: "routing all traffic through the exit node", false: "exit node off; routing tailnet traffic only"}[exit])
 		}
-		s.exit = exit
+		if exit && !v6 && (exit != s.exit || s.exitV6) {
+			log.Printf("tun: exit node: IPv6 is not routed through it; leaving IPv6 addresses out of DNS answers so nothing leaves directly")
+		} else if exit && v6 && !s.exitV6 {
+			log.Printf("tun: exit node: IPv6 is routed through it too")
+		}
+		s.exit, s.exitV6 = exit, exit && v6
 		s.publishState()
 	}
 	if s.m.TakesAllDNS() {
@@ -589,6 +599,19 @@ func localPrefixes(skip string) []netip.Prefix { return mux.LocalPrefixes(skip) 
 // for an exit node.
 func (s *System) ExitActive() bool {
 	return s.state().exit
+}
+
+// ExitIPv6 reports whether, with an exit node, IPv6 is routed into the
+// TUN too. When it isn't, DNS answers leave IPv6 addresses out.
+func (s *System) ExitIPv6() bool {
+	return s.state().exitV6
+}
+
+// exitLeaksIPv6 reports whether an exit node is in use but IPv6 would
+// leave directly: the OS could not route it into the TUN.
+func (s *System) exitLeaksIPv6() bool {
+	st := s.state()
+	return st.exit && !st.exitV6
 }
 
 func overlapsAny(p netip.Prefix, list []netip.Prefix) bool {

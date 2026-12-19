@@ -80,6 +80,23 @@ func TestOverrideLocalDNS(t *testing.T) {
 	if got := txt("db.corp.internal."); got != zone {
 		t.Errorf("TXT %q, want the tailnet nameserver's", got)
 	}
+	// An exit node the OS can't route IPv6 to: no IPv6 addresses, so apps
+	// use IPv4 through the exit node instead of IPv6 out the real network.
+	// A records still come back.
+	noV6 := true
+	e.noIPv6 = func() bool { return noV6 }
+	for _, qt := range []dnsmessage.Type{dnsmessage.TypeAAAA, 64, 65} {
+		if as := answersOf(t, e, "db.corp.internal.", qt); len(as) != 0 {
+			t.Errorf("%v with IPv6 not carried: %v, want none", qt, as)
+		}
+	}
+	if as := answersOf(t, e, "db.corp.internal.", dnsmessage.TypeA); len(as) != 1 {
+		t.Errorf("A with IPv6 not carried: %v, want the tailnet nameserver's", as)
+	}
+	noV6 = false
+	if got := txt("db.corp.internal."); got != zone {
+		t.Errorf("TXT %q with IPv6 carried, want the tailnet nameserver's", got)
+	}
 	// Local names stay on the local network, whatever the record type.
 	const lanTXT = "lan"
 	lan := serveTXT(t, lanTXT)
@@ -119,4 +136,25 @@ func serveTXT(t *testing.T, txt string) netip.AddrPort {
 		}
 	}()
 	return netip.MustParseAddrPort(pc.LocalAddr().String())
+}
+
+// answersOf asks e for name and returns the answers, failing the test
+// unless the response is NOERROR.
+func answersOf(t *testing.T, e *Engine, name string, qt dnsmessage.Type) []dnsmessage.Resource {
+	t.Helper()
+	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: 7, RecursionDesired: true})
+	b.StartQuestions()
+	b.Question(dnsmessage.Question{Name: dnsmessage.MustNewName(name), Type: qt, Class: dnsmessage.ClassINET})
+	q, _ := b.Finish()
+	var p dnsmessage.Parser
+	h, err := p.Start(e.answerDNS(q, "udp"))
+	if err != nil {
+		t.Fatalf("%v %s: %v", qt, name, err)
+	}
+	if h.RCode != dnsmessage.RCodeSuccess {
+		t.Fatalf("%v %s: %v, want NOERROR", qt, name, h.RCode)
+	}
+	p.SkipAllQuestions()
+	as, _ := p.AllAnswers()
+	return as
 }

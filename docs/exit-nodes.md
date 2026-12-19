@@ -56,7 +56,15 @@ tailmux's tailnet connections still use the real network:
   `net.ipv4.conf.all.rp_filter` is `1` (strict), replies can be dropped. Set
   it to `2`, as Tailscale also recommends.
 
-`tailmux status` shows `exit_routes` under `tun`.
+IPv6 goes through the exit node too. On macOS the TUN gets an IPv6 address
+(`fd74:6d78:7475:6e::1`) so the IPv6 halves can be routed into it. If the OS
+won't route IPv6 into the TUN, tailmux leaves IPv6 addresses out of DNS answers
+(AAAA, and the IPv6 hints in HTTPS and SVCB records) for names outside your
+tailnets. Apps then connect over IPv4 through the exit node, and your real IPv6
+address doesn't leak. Without an exit node, IPv6 works as before.
+
+`tailmux status` shows `exit_routes` and `exit_ipv6` (whether IPv6 goes
+through the exit node) under `tun`. The log says so when it doesn't.
 
 ## Limits
 
@@ -66,7 +74,10 @@ tailmux's tailnet connections still use the real network:
   (set one in System Settings → Network → DNS, e.g. Mullvad's `194.242.2.2`).
   A resolver on your LAN (usually the router) is asked directly.
 - **IPv6 on Windows.** The TUN only has an IPv4 address there, so IPv6
-  traffic isn't routed into it.
+  isn't routed into it. tailmux leaves IPv6 addresses out of DNS answers
+  instead, but an app that connects to an IPv6 address it already knows, or
+  looks names up some other way (DNS over HTTPS in a browser), still goes
+  out directly over IPv6.
 - One exit node at a time, for the whole machine. tailmux joins several
   tailnets, but traffic outside them leaves through one place.
 - The official app's per-app and "allow LAN access" switches don't exist.
