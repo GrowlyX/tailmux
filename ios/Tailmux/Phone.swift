@@ -97,6 +97,7 @@ final class Phone {
 
     func removeVPN() async {
         try? await manager?.removeFromPreferences()
+        PhoneTransport.session = nil
         manager = nil
         vpnInstalled = false
         vpnStatus = .invalid
@@ -104,6 +105,7 @@ final class Phone {
 
     private func watch() {
         vpnStatus = manager?.connection.status ?? .invalid
+        PhoneTransport.session = manager?.connection as? NETunnelProviderSession
         guard observer == nil else { return }
         observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -134,6 +136,7 @@ final class Phone {
     func startInApp() {
         guard !inAppRunning, PhoneConfig.exists else { return }
         inAppError = nil
+        do { try PhoneConfig.migrate() } catch { inAppError = error.localizedDescription; return }
         let err = Shared.configURL.path.withCString { TailmuxStart(UnsafeMutablePointer(mutating: $0), -1, nil, nil) }
         if let err {
             inAppError = String(cString: err)

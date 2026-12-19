@@ -164,8 +164,10 @@ private struct ModeStep: View {
             VStack(spacing: 14) {
                 card(.phone, symbol: "iphone", title: "On this iPhone",
                      text: "tailmux joins each tailnet from this phone and runs as a VPN, so every app can reach them.")
+                #if targetEnvironment(simulator)
                 card(.mac, symbol: "desktopcomputer", title: "On my Mac",
                      text: "Your Mac already runs tailmux. See its tailnets and switch them from here.")
+                #endif
             }
             .padding(.top, 8)
         } footer: {
@@ -233,6 +235,14 @@ struct TailnetFields: View {
                         .accessibilityIdentifier("tn-server")
                 }
             }
+            Toggle("Shields Up", isOn: $draft.shieldsUp)
+                .accessibilityIdentifier("tn-shields")
+            Text("Block incoming connections from this tailnet. You can still connect to peers.")
+                .font(.caption).foregroundStyle(.secondary)
+            Toggle("Peers only", isOn: $draft.peerOnly)
+                .accessibilityIdentifier("tn-peers")
+            Text("Ignore advertised subnets and DNS settings. Peer names still work.")
+                .font(.caption).foregroundStyle(.secondary)
             field("Auth key (optional)", hint: "Without one, you sign in with a browser.") {
                 SecureField("tskey-auth-…", text: $draft.authKey)
                     .accessibilityIdentifier("tn-key")

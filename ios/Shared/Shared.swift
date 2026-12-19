@@ -1,15 +1,13 @@
 import Foundation
 
 /// What the app and its packet tunnel agree on: where the config lives
-/// and where the phone's own tailmux listens.
+/// and how to identify local requests.
 enum Shared {
     static let appGroup = "group.dev.growlyx.tailmux"
     static let tunnelBundleID = "dev.growlyx.tailmux.remote.tunnel"
 
     /// The phone's own tailmux, wherever it runs (app or tunnel).
-    static let apiAddress = "127.0.0.1:41056"
-    static let socksAddress = "127.0.0.1:41055"
-    static var apiURL: URL { URL(string: "http://" + apiAddress)! }
+    static let apiURL = URL(string: "tailmux://phone")!
 
     /// The app group container, shared with the tunnel. Falls back to the
     /// app's own Application Support when the group isn't provisioned.
@@ -45,12 +43,10 @@ enum PhoneConfig {
     /// Writes a config with one tailnet. tailmux needs at least one to start;
     /// the rest are added through its API.
     static func create(tailnet: TailnetDraft, hostname: String) throws {
-        let t = tailnet.json
+        let t = try tailnet.record()
         let cfg: [String: Any] = [
             "state_dir": Shared.stateDir.path,
             "hostname": hostname,
-            "socks5": Shared.socksAddress,
-            "http": Shared.apiAddress,
             "tailnets": [t],
             // The phone runs no official Tailscale client next to tailmux,
             // so tailmux can own the whole Tailscale address range.
@@ -62,8 +58,31 @@ enum PhoneConfig {
         try data.write(to: Shared.configURL, options: .atomic)
     }
 
+    static var records: [[String: Any]] { read()["tailnets"] as? [[String: Any]] ?? [] }
+
+    static func record(_ name: String) -> [String: Any] {
+        records.first { $0["name"] as? String == name } ?? [:]
+    }
+
+    static func migrate() throws {
+        var config = read()
+        guard var nets = config["tailnets"] as? [[String: Any]] else { throw CocoaError(.fileReadCorruptFile) }
+        try? FileManager.default.removeItem(at: Shared.logURL)
+        var changed = false
+        for i in nets.indices {
+            guard let key = nets[i]["auth_key"] as? String, !key.isEmpty, !key.hasPrefix("keychain:") else { continue }
+            nets[i]["auth_key"] = try Credentials.save(key)
+            changed = true
+        }
+        if changed {
+            config["tailnets"] = nets
+            try JSONSerialization.data(withJSONObject: config).write(to: Shared.configURL, options: .atomic)
+        }
+    }
+
     /// Forgets everything: config, logins and state.
     static func erase() {
+        for net in records { Credentials.remove(net["auth_key"] as? String) }
         try? FileManager.default.removeItem(at: Shared.container)
     }
 }
@@ -74,6 +93,8 @@ struct TailnetDraft {
     /// Empty for Tailscale; a Headscale or other control server URL otherwise.
     var controlURL = ""
     var authKey = ""
+    var shieldsUp = true
+    var peerOnly = false
 
     /// tailmux names are single DNS labels: they become `host.<name>`.
     var cleanName: String {
@@ -82,10 +103,11 @@ struct TailnetDraft {
             .filter { $0.isLetter || $0.isNumber || $0 == "-" }
     }
 
-    var json: [String: Any] {
-        var t: [String: Any] = ["name": cleanName]
+    func record() throws -> [String: Any] {
+        var t: [String: Any] = ["name": cleanName, "shields_up": shieldsUp, "peer_only": peerOnly]
         if !controlURL.isEmpty { t["control_url"] = controlURL.trimmingCharacters(in: .whitespaces) }
-        if !authKey.isEmpty { t["auth_key"] = authKey.trimmingCharacters(in: .whitespaces) }
+        let key = authKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !key.isEmpty { t["auth_key"] = try Credentials.save(key) }
         return t
     }
 }

@@ -9,6 +9,9 @@ extern "C" {
 /// Receives the routes and DNS the packet tunnel should claim, as JSON.
 typedef void (*tailmux_settings_fn)(const char *json, void *ctx);
 
+/// Returns a JSON reply the caller frees, or NULL while stopped.
+char *TailmuxRequest(char *message);
+
 /// Starts tailmux from the config file at config_path. With tun_fd >= 0
 /// it also runs on that packet tunnel and calls fn as settings change.
 /// Returns NULL, or an error message the caller frees.

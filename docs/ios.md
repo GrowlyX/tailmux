@@ -1,12 +1,12 @@
 # iOS app
 
-tailmux for iPhone and iPad. It runs two ways, picked during onboarding:
+tailmux for iPhone and iPad. Choose how to run tailmux during onboarding.
 
 - **On this iPhone.** The phone runs tailmux itself and joins each tailnet
   with its own login. tailmux runs as a VPN, so every app can reach every
   tailnet: `web.home`, MagicDNS names, subnet routes, and overlapping IPs kept
   apart, the same as on a Mac in [TUN mode](tun.md).
-- **On my Mac.** A remote for a tailmux daemon on another machine.
+- **On my Mac (simulator only).** A remote for a tailmux daemon on another machine.
 
 The app has four tabs:
 
@@ -22,7 +22,7 @@ The app has four tabs:
 ## Onboarding
 
 1. **Welcome.**
-2. **Where are your tailnets?** Pick "On this iPhone" or "On my Mac".
+2. **Where are your tailnets?** Pick "On this iPhone". The simulator also offers "On my Mac".
 3. On this iPhone:
    - **Add a tailnet**: a name (it becomes `host.<name>`), a login server
      (Tailscale, or a custom URL for Headscale), and an optional auth key.
@@ -48,10 +48,18 @@ the routes and DNS domains it wants, and the extension applies them with
 
 Everything else stays on the normal network, unless an exit node is picked.
 
-The app talks to the phone's tailmux through the same local API as the menu
-bar app, on `127.0.0.1:41056`. Without the VPN (in the simulator, or if you
-skip that step), tailmux runs inside the app. Your tailnets then work in
-tailmux itself, but not in other apps.
+The app sends private messages to its packet tunnel. If you skip VPN
+installation, it calls the same Go code in process. Neither mode opens
+a management or proxy listener. Reach limits previews to 4 KiB and dials
+through the tailnets, without a direct fallback.
+
+New tailnets default to Shields Up. Peers only ignores advertised subnets
+and remote DNS settings. Check saved policies in Settings. Existing
+tailnets keep their policies. Enrollment keys move to the shared Keychain
+on startup. Authorize the same App Group on both targets. Test adding a
+second network, restarting the VPN after unlock and deleting a network.
+Check that the config holds only Keychain references and that the old
+ports 41055 and 41056 are closed.
 
 iOS runs one VPN at a time, so the official Tailscale app's VPN has to be off
 while tailmux's is on. iOS also stops a VPN extension that uses more than about
@@ -60,15 +68,8 @@ added about 8 MB to the app's footprint, but large tailnets will use more.
 
 ## Reaching a Mac
 
-The daemon's API listens on `127.0.0.1:1056` by default, which only the Mac
-itself (and its simulators) can reach. For a phone, set `http` in the config to
-an address the phone can reach, such as the Mac's tailnet IP, and enter that IP
-in the app. The API only answers requests whose host is an IP address, so a
-MagicDNS name won't work.
-
-The API has no login. Anyone who can reach that address can switch your
-tailnets and use the proxy, so don't bind it to `0.0.0.0` on a network you
-don't trust.
+The simulator can reach the development daemon at `127.0.0.1:1056`.
+The API has no login, so remote mode is limited to simulator builds.
 
 ## Building
 

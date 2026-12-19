@@ -5,6 +5,10 @@ import TailmuxCore
 /// tunnel carries what they claim. Everything else stays on the normal
 /// network unless an exit node is picked.
 final class PacketTunnelProvider: NEPacketTunnelProvider {
+    override func handleAppMessage(_ messageData: Data) async -> Data? {
+        await PrivateAPI.handle(messageData)
+    }
+
     /// Packet tunnels are killed above about 50 MB; leave room for the
     /// Go runtime and the system's own allocations.
     private static let goMemoryLimit: Int64 = 36 << 20
@@ -16,6 +20,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard PhoneConfig.exists else {
             throw tunnelError("Add a tailnet in the tailmux app first.")
         }
+        try PhoneConfig.migrate()
         // The utun only exists once settings are set. Start with just the
         // fake range; tailmux sends the full set as it learns routes.
         try await setTunnelNetworkSettings(Self.initialSettings())
