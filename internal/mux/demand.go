@@ -40,6 +40,12 @@ func (d Demand) owner(query string) string {
 func (m *Mux) ConfigureDemand(policy Demand) error {
 	if m.demand == nil {
 		m.demand = &demandState{blocked: map[string]bool{}}
+		disabled := m.loadDisabled()
+		for _, t := range m.list() {
+			if disabled[t.cfg.State] {
+				m.demand.blocked[t.cfg.Name] = true
+			}
+		}
 	}
 	d := m.demand
 	d.Lock()
@@ -105,6 +111,9 @@ func (m *Mux) toggleDemand(ctx context.Context, name string, on bool) error {
 	}
 	if err := m.switchNode(ctx, t, on); err != nil {
 		return err
+	}
+	if exit := m.ExitNode(); !on && exit != nil && exit.Tailnet == name {
+		m.exitConns.closeAll()
 	}
 	d.blocked[name] = !on
 	return nil

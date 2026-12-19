@@ -28,6 +28,10 @@ func validName(name string) string {
 
 // AddTailnet joins a new tailnet now and saves it to the config.
 func (m *Mux) AddTailnet(tc TailnetConfig) (*Tailnet, error) {
+	if d := m.demand; d != nil {
+		d.Lock()
+		defer d.Unlock()
+	}
 	tc.Name = strings.ToLower(strings.TrimSpace(tc.Name))
 	if msg := validName(tc.Name); msg != "" {
 		return nil, errors.New(msg)
@@ -92,6 +96,10 @@ func (m *Mux) AddTailnet(tc TailnetConfig) (*Tailnet, error) {
 // forgets its login: the device signs out, and its state directory goes,
 // so adding the tailnet back means logging in again.
 func (m *Mux) RemoveTailnet(name string) error {
+	if d := m.demand; d != nil {
+		d.Lock()
+		defer d.Unlock()
+	}
 	t := m.dropTailnet(name)
 	if t == nil {
 		return os.ErrNotExist
@@ -100,7 +108,9 @@ func (m *Mux) RemoveTailnet(name string) error {
 		m.exitCfg.Store(nil)
 	}
 	m.rebuild()
-	m.saveDisabled()
+	if m.demand == nil {
+		m.saveDisabled()
+	}
 	// Save before the slow sign-out, while the name is still this
 	// tailnet's; and by state, so a tailnet added under the same name in
 	// the meantime stays.
@@ -132,6 +142,10 @@ func (m *Mux) RemoveTailnet(name string) error {
 // Logout signs this device out of a tailnet and starts a new login, for
 // switching accounts or recovering a login that went to the wrong one.
 func (m *Mux) Logout(ctx context.Context, name string) error {
+	if d := m.demand; d != nil {
+		d.Lock()
+		defer d.Unlock()
+	}
 	t := m.get(name)
 	if t == nil {
 		return os.ErrNotExist

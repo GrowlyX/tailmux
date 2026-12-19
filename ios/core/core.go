@@ -124,9 +124,10 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 	cfg.Updates.Check = &f // the App Store updates the app
 
 	inst = &instance{}
+	starting := inst
 	defer func() {
 		if err != nil {
-			inst.stop()
+			starting.stop()
 		}
 	}()
 	if lf, err := os.OpenFile(filepath.Join(cfg.StateDir, "tailmux.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
