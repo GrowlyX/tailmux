@@ -535,8 +535,14 @@ func (s *System) reconcileLocked(forceRoutes, forceDNS bool) {
 		} else if exit && v6 && !s.exitV6 {
 			log.Printf("tun: exit node: IPv6 is routed through it too")
 		}
+		leaked := s.exit && !s.exitV6
 		s.exit, s.exitV6 = exit, exit && v6
 		s.publishState()
+		if exit && !v6 && !leaked {
+			// The OS may have cached IPv6 answers from before, which would
+			// still send apps out directly: drop them.
+			s.os.flushDNS()
+		}
 	}
 	if s.m.TakesAllDNS() {
 		domains = append(slices.Clone(domains), rootDomain)
