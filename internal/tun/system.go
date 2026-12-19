@@ -48,6 +48,9 @@ type System struct {
 	cfg  *mux.Config
 	os   osConfig
 	fake *FakeIPs
+	// create makes the device; nil creates a system TUN. StartOn sets it
+	// for a device someone else owns.
+	create func() (wgtun.Device, error)
 
 	// mu keeps OS configuration and device closure in the same lifetime.
 	mu     sync.Mutex
@@ -81,8 +84,18 @@ func Start(ctx context.Context, m *mux.Mux, cfg *mux.Config) (*System, error) {
 	if err != nil {
 		return nil, err
 	}
+	s, err := start(ctx, m, cfg, osc, nil)
+	if err != nil {
+		return nil, err
+	}
+	go s.watchNetwork(ctx)
+	log.Printf("tun      %s  (fake IPs %s, DNS %s)", s.Interface(), s.fake.Prefix(), s.fake.DNS())
+	return s, nil
+}
+
+func start(ctx context.Context, m *mux.Mux, cfg *mux.Config, osc osConfig, create func() (wgtun.Device, error)) (*System, error) {
 	fake := NewFakeIPs(netip.MustParsePrefix(cfg.TUN.Range), filepath.Join(cfg.StateDir, "fakeip.json"))
-	s := &System{m: m, cfg: cfg, os: osc, fake: fake,
+	s := &System{m: m, cfg: cfg, os: osc, fake: fake, create: create,
 		routes: map[netip.Prefix]bool{}, skipped: map[netip.Prefix]bool{}, done: make(chan struct{}),
 		pruneReq: make(chan struct{}, 1)}
 	eng, err := s.newDevice()
@@ -101,8 +114,6 @@ func Start(ctx context.Context, m *mux.Mux, cfg *mux.Config) (*System, error) {
 	// registered: check what fakeip.json brought back now, too.
 	s.requestPrune()
 	go s.pruneLoop(ctx)
-	go s.watchNetwork(ctx)
-	log.Printf("tun      %s  (fake IPs %s, DNS %s)", s.Interface(), fake.Prefix(), fake.DNS())
 	return s, nil
 }
 
@@ -115,9 +126,15 @@ func (s *System) newDevice() (*Engine, error) {
 	if name == "" {
 		name = defaultTUNName
 	}
-	dev, err := wgtun.CreateTUN(name, s.cfg.TUN.MTU)
+	var dev wgtun.Device
+	var err error
+	if s.create != nil {
+		dev, err = s.create()
+	} else if dev, err = wgtun.CreateTUN(name, s.cfg.TUN.MTU); err != nil {
+		err = fmt.Errorf("create tun %q (are you root?): %w", name, err)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("create tun %q (are you root?): %w", name, err)
+		return nil, err
 	}
 	ifname, err := dev.Name()
 	if err != nil {

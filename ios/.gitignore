@@ -1,0 +1,6 @@
+Tailmux.xcodeproj/
+Tailmux/Info.plist
+Tailmux/Tailmux.entitlements
+TailmuxTunnel/Info.plist
+TailmuxTunnel/TailmuxTunnel.entitlements
+build/
