@@ -42,11 +42,12 @@ import (
 func main() {}
 
 type instance struct {
-	cancel context.CancelFunc
-	m      *mux.Mux
-	sys    *tun.System
-	lns    []io.Closer
-	logf   *os.File
+	cancel  context.CancelFunc
+	m       *mux.Mux
+	sys     *tun.System
+	lns     []io.Closer
+	logf    *os.File
+	workers sync.WaitGroup
 }
 
 var (
@@ -157,8 +158,15 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 	ctx, cancel := context.WithCancel(context.Background())
 	inst.cancel = cancel
 	if fd >= 0 {
-		dev, err := wgtun.CreateTUNFromFile(os.NewFile(uintptr(fd), "utun"), cfg.TUN.MTU)
+		// The provider owns the original descriptor for its whole lifetime.
+		owned, err := unix.Dup(fd)
 		if err != nil {
+			return nil, err
+		}
+		file := os.NewFile(uintptr(owned), "utun")
+		dev, err := wgtun.CreateTUNFromFile(file, cfg.TUN.MTU)
+		if err != nil {
+			file.Close()
 			return nil, fmt.Errorf("packet tunnel: %w", err)
 		}
 		sys, err := tun.StartOn(ctx, m, cfg, dev, apply)
@@ -167,17 +175,23 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 			return nil, err
 		}
 		inst.sys = sys
+		inst.workers.Go(func() {
+			<-sys.Done()
+			if err := ctx.Err(); err == nil {
+				apply(tun.Settings{}) // invalid gateway signals a lost device
+			}
+		})
 		m.TUNStatus = func() any {
 			return map[string]any{"interface": sys.Interface(), "fake_range": sys.FakeIPs().Prefix().String(), "dns": true}
 		}
 	}
 	// Tailnets that need a login keep trying in the background; the app
 	// shows their login links from /status.
-	go func() {
+	inst.workers.Go(func() {
 		if err := m.Start(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			log.Printf("start: %v", err)
 		}
-	}()
+	})
 	log.Printf("tailmux %s on iOS: http %s, socks5 %s, tun %v", mux.Version, cfg.HTTP, cfg.SOCKS5, fd >= 0)
 	return inst, nil
 }
@@ -192,11 +206,21 @@ func (i *instance) stop() {
 	for _, l := range i.lns {
 		l.Close()
 	}
+	i.workers.Wait()
 	if i.m != nil {
 		i.m.Close()
 	}
 	if i.logf != nil {
 		log.SetOutput(io.Discard)
 		i.logf.Close()
+	}
+}
+
+//export TailmuxRepair
+func TailmuxRepair() {
+	mu.Lock()
+	defer mu.Unlock()
+	if running != nil && running.sys != nil {
+		running.sys.Repair("network changed")
 	}
 }

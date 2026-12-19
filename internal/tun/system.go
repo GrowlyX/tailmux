@@ -193,6 +193,10 @@ func (d *systemDevice) Close() error {
 	return s.closeErr
 }
 
+// Done closes after the engine stops. The owner of a supplied device
+// must arrange a new tunnel if the engine exits unexpectedly.
+func (s *System) Done() <-chan struct{} { return s.done }
+
 // run keeps a device running until ctx ends. When the engine stops on
 // its own (the device failed or was destroyed), it builds a new device
 // and puts routes and DNS back on it.
@@ -204,6 +208,11 @@ func (s *System) run(ctx context.Context, eng *Engine) {
 		started := time.Now()
 		err := eng.Run(ctx)
 		if ctx.Err() != nil {
+			return
+		}
+		if _, external := s.os.(*externalOS); external {
+			log.Printf("tun: supplied device stopped: %v", err)
+			s.cancel()
 			return
 		}
 		old := s.Interface()
@@ -595,6 +604,11 @@ func (s *System) useLocalDNS(on bool) {
 func (s *System) Close() error {
 	s.cancel()
 	<-s.done
+	if ext, ok := s.os.(*externalOS); ok {
+		// close marks the adapter closed before the engine exits. Drain
+		// foreign callbacks outside s.mu before the provider releases itself.
+		ext.callbacks.Wait()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.closeErr

@@ -118,3 +118,17 @@ LAB_CONFIG=/tmp/lab.json ios/scripts/e2e.sh
 `go test ./internal/tun -run TestStartOn` checks the VPN path without a phone.
 It runs tailmux on a stand-in device and checks the routes and DNS it asks for,
 then resolves and fetches `web.bravo` through that device.
+
+## Testing VPN recovery on a device
+
+With two networks connected, open a peer by name, move between Wi-Fi
+and cellular, then lock and unlock the phone. Check split DNS and a
+public site after each change. Repeat with an exit node selected.
+The provider retries failed settings after 1, 2 and 4 seconds. A lost
+utun or a settings timeout ends the session so iOS can start a fresh one.
+
+Connect On Demand is opt-in. Test a reconnect with the app closed.
+Turning off the VPN in the app should clear On Demand and stay off
+after reopening. Compare physical footprint and idle energy in
+Instruments with one and two networks. The Go memory target is soft
+and excludes native allocations.
