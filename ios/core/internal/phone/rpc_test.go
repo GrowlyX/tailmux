@@ -86,15 +86,15 @@ func TestPreviewRedirects(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/":
-			http.Redirect(w, r, "/login", 302)
+			http.Redirect(w, r, "/login", http.StatusFound)
 		case "/login":
 			w.Write([]byte(strings.Repeat("x", 5000)))
 		case "/loop":
-			http.Redirect(w, r, "/loop", 307)
+			http.Redirect(w, r, "/loop", http.StatusTemporaryRedirect)
 		case "/credentials":
-			http.Redirect(w, r, "https://user:password@"+r.Host+"/login", 302)
+			http.Redirect(w, r, "https://user:password@"+r.Host+"/login", http.StatusFound)
 		case "/scheme":
-			http.Redirect(w, r, "file:///tmp", 302)
+			http.Redirect(w, r, "file:///tmp", http.StatusFound)
 		}
 	}))
 	defer srv.Close()
