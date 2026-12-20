@@ -2,6 +2,8 @@ package phone
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -18,7 +20,7 @@ func TestPrivateAPI(t *testing.T) {
 			}
 		}
 	}
-	for _, msg := range []string{`{"method":"POST","path":"tailnets","body":{"auth_key":"literal"}}`, `{"method":"POST","path":"fetch","host":"file:///tmp"}`, strings.Repeat("x", 65537)} {
+	for _, msg := range []string{`{"method":"POST","path":"tailnets","body":{"name":"work","auth_key":"literal"}}`, `{"method":"POST","path":"fetch","host":"file:///tmp"}`, strings.Repeat("x", 65537)} {
 		if got := Dispatch(t.Context(), nil, []byte(msg)); got.Status != 400 {
 			t.Errorf("invalid request returned %d", got.Status)
 		}
@@ -47,5 +49,68 @@ func TestKeyReference(t *testing.T) {
 	}
 	if got := Dispatch(t.Context(), m, []byte(`{"method":"GET","path":"status"}`)); got.Status != 200 || !json.Valid(got.Body) {
 		t.Fatal("status failed")
+	}
+}
+
+func TestUnicodeActionsAndEmptyReply(t *testing.T) {
+	cfg := &mux.Config{StateDir: t.TempDir(), Tailnets: []mux.TailnetConfig{{Name: "home"}, {Name: "café"}}}
+	if err := cfg.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	m := mux.New(cfg, mux.Options{MemStore: true})
+	defer m.Close()
+	for _, name := range []string{"café", "cafe\u0301", "東京２"} {
+		if !validLabel.MatchString(name) {
+			t.Fatal(name)
+		}
+		for _, action := range []string{"enable", "disable", "logout"} {
+			if !allowed.MatchString("POST tailnets/" + name + "/" + action) {
+				t.Fatal(name, action)
+			}
+		}
+	}
+	for _, action := range []string{"disable", "enable"} {
+		msg, _ := json.Marshal(request{Method: "POST", Path: "tailnets/café/" + action})
+		if got := Dispatch(t.Context(), m, msg); got.Status != 200 || m.Tailnet("café").Enabled() != (action == "enable") {
+			t.Fatal(action, got.Status)
+		}
+	}
+	got := Dispatch(t.Context(), m, []byte(`{"method":"DELETE","path":"tailnets/café"}`))
+	wire, err := json.Marshal(got)
+	if err != nil || string(wire) != `{"status":204,"body":""}` || m.Tailnet("café") != nil {
+		t.Fatalf("removal: %s, %v", wire, err)
+	}
+}
+
+func TestPreviewRedirects(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			http.Redirect(w, r, "/login", 302)
+		case "/login":
+			w.Write([]byte(strings.Repeat("x", 5000)))
+		case "/loop":
+			http.Redirect(w, r, "/loop", 307)
+		case "/credentials":
+			http.Redirect(w, r, "https://user:password@"+r.Host+"/login", 302)
+		case "/scheme":
+			http.Redirect(w, r, "file:///tmp", 302)
+		}
+	}))
+	defer srv.Close()
+	tr := srv.Client().Transport
+	start := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, srv.URL, http.StatusMovedPermanently)
+	}))
+	defer start.Close()
+	got := preview(t.Context(), start.URL, tr)
+	if got.Status != 200 || len(got.Body) != 4096 {
+		t.Fatal(got.Status, len(got.Body))
+	}
+	for _, path := range []string{"/loop", "/credentials", "/scheme"} {
+		got := preview(t.Context(), srv.URL+path, tr)
+		if got.Status != 502 || strings.Contains(string(got.Body), "password") {
+			t.Fatal(path, got.Status)
+		}
 	}
 }

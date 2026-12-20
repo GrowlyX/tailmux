@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -28,7 +29,12 @@ type reply struct {
 	Body   []byte `json:"body"`
 }
 
-var allowed = regexp.MustCompile(`^(GET (status|stats|peers|exit-nodes|resolve)|PUT exit-node|POST tailnets(/[a-z0-9-]+/(enable|disable|logout))?|DELETE tailnets/[a-z0-9-]+)$`)
+// Match the phone's letters, numbers and hyphens, including combining
+// marks in decomposed letters. Never accept escaped path separators.
+const label = `(?:[\p{L}\p{N}]\p{M}*|-)+`
+
+var validLabel = regexp.MustCompile("^" + label + "$")
+var allowed = regexp.MustCompile(`^(GET (status|stats|peers|exit-nodes|resolve)|PUT exit-node|POST tailnets(/` + label + `/(enable|disable|logout))?|DELETE tailnets/` + label + `)$`)
 
 // Reuse the daemon's JSON handlers in memory. Only origin-form requests
 // are permitted, so the proxy and LocalAPI are unreachable.
@@ -54,7 +60,7 @@ func Dispatch(ctx context.Context, m *mux.Mux, msg []byte) reply {
 			Peers   bool   `json:"peer_only"`
 		}
 		add.Shields = true
-		if json.Unmarshal(r.Body, &add) != nil || (add.Key != "" && !strings.HasPrefix(add.Key, "keychain:")) {
+		if json.Unmarshal(r.Body, &add) != nil || !validLabel.MatchString(add.Name) || (add.Key != "" && !strings.HasPrefix(add.Key, "keychain:")) {
 			return reply{400, []byte("Invalid tailnet")}
 		}
 		r.Body, _ = json.Marshal(add)
@@ -72,21 +78,42 @@ func Dispatch(ctx context.Context, m *mux.Mux, msg []byte) reply {
 	if w.Body.Len() > 1<<20 {
 		return reply{413, []byte("Response too large")}
 	}
+	// Swift decodes body as non-optional Data. A nil slice encodes as null.
+	if w.Body.Len() == 0 {
+		return reply{w.Code, []byte{}}
+	}
 	return reply{w.Code, w.Body.Bytes()}
 }
 
 func fetch(ctx context.Context, m *mux.Mux, raw string) reply {
-	req, err := http.NewRequestWithContext(ctx, "GET", raw, nil)
-	if err != nil || req.URL.Hostname() == "" || req.URL.User != nil || (req.URL.Scheme != "http" && req.URL.Scheme != "https") {
-		return reply{400, []byte("Enter an HTTP or HTTPS URL")}
-	}
 	tr := &http.Transport{DisableKeepAlives: true, MaxResponseHeaderBytes: 65536, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		c, _, err := m.DialTailnet(ctx, network, addr)
 		return c, err
 	}}
-	resp, err := tr.RoundTrip(req)
+	return preview(ctx, raw, tr)
+}
+
+func validURL(u *url.URL) bool {
+	return u.Hostname() != "" && u.User == nil && (u.Scheme == "http" || u.Scheme == "https")
+}
+
+func preview(ctx context.Context, raw string, tr http.RoundTripper) reply {
+	req, err := http.NewRequestWithContext(ctx, "GET", raw, nil)
+	if err != nil || !validURL(req.URL) {
+		return reply{400, []byte("Enter an HTTP or HTTPS URL")}
+	}
+	client := http.Client{Transport: tr, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+		if len(via) > 5 {
+			return errors.New("too many redirects")
+		}
+		if !validURL(next.URL) {
+			return errors.New("invalid redirect destination")
+		}
+		return nil
+	}}
+	resp, err := client.Do(req)
 	if err != nil {
-		return reply{502, []byte(err.Error())}
+		return reply{502, []byte("Preview request failed")}
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
