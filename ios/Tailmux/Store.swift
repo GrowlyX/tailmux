@@ -59,12 +59,19 @@ final class Store {
     }
 
     init() {
+        #if targetEnvironment(simulator)
         let env = ProcessInfo.processInfo.environment["TAILMUX_API"]
         if let env, let url = Store.normalize(env) {
             UserDefaults.standard.set(url.absoluteString, forKey: Store.addressKey)
             UserDefaults.standard.set(RunMode.mac.rawValue, forKey: "mode")
             UserDefaults.standard.set(true, forKey: "onboarded")
         }
+        #else
+        if UserDefaults.standard.string(forKey: "mode") == RunMode.mac.rawValue {
+            UserDefaults.standard.removeObject(forKey: "mode")
+            UserDefaults.standard.removeObject(forKey: "onboarded")
+        }
+        #endif
         let m = UserDefaults.standard.string(forKey: "mode").flatMap(RunMode.init(rawValue:))
         mode = m
         onboarded = UserDefaults.standard.bool(forKey: "onboarded")
@@ -72,7 +79,7 @@ final class Store {
     }
 
     static func baseURL(for mode: RunMode?) -> URL {
-        mode == .phone ? Shared.apiURL : (normalize(savedAddress) ?? URL(string: "http://127.0.0.1:1056")!)
+        mode != .mac ? Shared.apiURL : (normalize(savedAddress) ?? URL(string: "http://127.0.0.1:1056")!)
     }
 
     /// Accepts "100.64.0.1", "100.64.0.1:1056" or a full URL.
@@ -200,7 +207,13 @@ final class Store {
     /// login URL when it needs one.
     func addTailnet(_ d: TailnetDraft) async -> Result<TailnetStatus, Error> {
         do {
-            let data = try await api.send("POST", "tailnets", json: d.json)
+            let record = try d.record()
+            defer {
+                if PhoneConfig.record(d.cleanName)["auth_key"] as? String != record["auth_key"] as? String {
+                    Credentials.remove(record["auth_key"] as? String)
+                }
+            }
+            let data = try await api.send("POST", "tailnets", json: record)
             let t = try api.decode(data, as: TailnetStatus.self)
             await refresh()
             return .success(t)
@@ -210,7 +223,11 @@ final class Store {
     }
 
     func removeTailnet(_ name: String) async {
-        do { try await api.send("DELETE", "tailnets/\(name)") } catch { actionError = error.localizedDescription }
+        let ref = PhoneConfig.record(name)["auth_key"] as? String
+        do {
+            try await api.send("DELETE", "tailnets/\(name)")
+            Credentials.remove(ref)
+        } catch { actionError = error.localizedDescription }
         await refresh()
         await refreshSlow()
     }
@@ -231,6 +248,10 @@ final class Store {
         var c = URLComponents(url: api.base.appendingPathComponent("resolve"), resolvingAgainstBaseURL: false)!
         c.queryItems = [URLQueryItem(name: "host", value: host)]
         do {
+            if mode == .phone {
+                let data = try await PhoneTransport.request("GET", "resolve", host: host)
+                return try api.decode(data, as: ResolveResponse.self)
+            }
             let (data, resp) = try await URLSession.shared.data(from: c.url!)
             if let h = resp as? HTTPURLResponse, h.statusCode != 200 {
                 return ResolveResponse(error: String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
@@ -250,6 +271,17 @@ final class Store {
         if !s.contains("://") { s = "http://" + s }
         guard let url = URL(string: s), let host = api.base.host else {
             return FetchResult(url: raw, body: "", millis: 0, error: "Not a URL")
+        }
+        if mode == .phone {
+            let start = Date()
+            do {
+                let reply = try await PhoneTransport.exchange(["method": "POST", "path": "fetch", "host": url.absoluteString])
+                let body = String(decoding: reply.body, as: UTF8.self)
+                return FetchResult(url: s, status: reply.status, body: body, millis: Int(Date().timeIntervalSince(start) * 1000),
+                                   error: reply.status >= 400 ? body : nil)
+            } catch {
+                return FetchResult(url: s, body: "", millis: 0, error: error.localizedDescription)
+            }
         }
         let port = api.base.port ?? 1056
         let cfg = URLSessionConfiguration.ephemeral

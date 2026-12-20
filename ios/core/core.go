@@ -1,11 +1,7 @@
 //go:build ios
 
 // Command core is tailmux built as a C library for the iOS app and its
-// packet tunnel. It runs the same daemon as `tailmux up`: the tailnets,
-// SOCKS5, and the HTTP proxy and API the app talks to. Given the packet
-// tunnel's file descriptor it also runs TUN mode on it, and reports the
-// routes and DNS the tunnel should claim through a callback.
-//
+// packet tunnel. The app sends private messages to the core.
 // Build it with ios/scripts/build-core.sh.
 package main
 
@@ -23,10 +19,7 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
-	"net/http"
 	"os"
-	"path/filepath"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -45,8 +38,9 @@ type instance struct {
 	cancel context.CancelFunc
 	m      *mux.Mux
 	sys    *tun.System
-	lns    []io.Closer
-	logf   *os.File
+
+	ctx      context.Context
+	requests sync.WaitGroup
 }
 
 var (
@@ -127,35 +121,16 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 			inst.stop()
 		}
 	}()
-	if lf, err := os.OpenFile(filepath.Join(cfg.StateDir, "tailmux.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
-		inst.logf = lf
-		log.SetOutput(io.MultiWriter(lf, mux.Logs))
-	} else {
-		log.SetOutput(mux.Logs)
-	}
-
-	m := mux.New(cfg, mux.Options{})
+	log.SetOutput(io.Discard) // Login links must stay out of shared files.
+	m := mux.New(cfg, mux.Options{ResolveAuthKey: lookupKey})
 	m.ConfigPath = path
 	inst.m = m
 	if err := m.PinStates(); err != nil {
 		log.Printf("config: recording state directories: %v", err)
 	}
 
-	socksLn, err := net.Listen("tcp", cfg.SOCKS5)
-	if err != nil {
-		return nil, err
-	}
-	inst.lns = append(inst.lns, socksLn)
-	httpLn, err := net.Listen("tcp", cfg.HTTP)
-	if err != nil {
-		return nil, err
-	}
-	inst.lns = append(inst.lns, httpLn)
-	go m.ServeSOCKS5(socksLn)
-	go (&http.Server{Handler: m.HTTPHandler(cfg.SOCKS5)}).Serve(httpLn)
-
 	ctx, cancel := context.WithCancel(context.Background())
-	inst.cancel = cancel
+	inst.ctx, inst.cancel = ctx, cancel
 	if fd >= 0 {
 		dev, err := wgtun.CreateTUNFromFile(os.NewFile(uintptr(fd), "utun"), cfg.TUN.MTU)
 		if err != nil {
@@ -178,7 +153,6 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 			log.Printf("start: %v", err)
 		}
 	}()
-	log.Printf("tailmux %s on iOS: http %s, socks5 %s, tun %v", mux.Version, cfg.HTTP, cfg.SOCKS5, fd >= 0)
 	return inst, nil
 }
 
@@ -189,14 +163,8 @@ func (i *instance) stop() {
 	if i.sys != nil {
 		i.sys.Close()
 	}
-	for _, l := range i.lns {
-		l.Close()
-	}
+	i.requests.Wait()
 	if i.m != nil {
 		i.m.Close()
-	}
-	if i.logf != nil {
-		log.SetOutput(io.Discard)
-		i.logf.Close()
 	}
 }
