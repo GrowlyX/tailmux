@@ -82,6 +82,40 @@ func TestUnicodeActionsAndEmptyReply(t *testing.T) {
 	}
 }
 
+func TestJoinedLabel(t *testing.T) {
+	// Swift treats the consonants, virama and joiner as one letter.
+	const name = "क्\u200dष"
+	cfg := &mux.Config{StateDir: t.TempDir(), Tailnets: []mux.TailnetConfig{{Name: "home"}}}
+	if err := cfg.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	m := mux.New(cfg, mux.Options{MemStore: true})
+	defer m.Close()
+	body, _ := json.Marshal(map[string]string{"name": name})
+	for _, tc := range []struct {
+		method, path string
+		status       int
+	}{
+		{"POST", "tailnets", http.StatusCreated},
+		{"POST", "tailnets/" + name + "/disable", http.StatusOK},
+		{"POST", "tailnets/" + name + "/enable", http.StatusOK},
+		{"DELETE", "tailnets/" + name, http.StatusNoContent},
+	} {
+		msg, _ := json.Marshal(request{Method: tc.method, Path: tc.path, Body: body})
+		if got := Dispatch(t.Context(), m, msg); got.Status != tc.status {
+			t.Fatalf("%s %s: %d", tc.method, tc.path, got.Status)
+		}
+	}
+}
+
+func TestUnsafeLabels(t *testing.T) {
+	for _, name := range []string{"", "a.b", "a/b", `a\b`, "a%2fb", "a?b", "a#b", "a b", "a\tb", "a\x00b", "a\u00a0b"} {
+		if validLabel.MatchString(name) || allowed.MatchString("DELETE tailnets/"+name) || allowed.MatchString("POST tailnets/"+name+"/enable") {
+			t.Errorf("accepted unsafe name %q", name)
+		}
+	}
+}
+
 func TestPreviewRedirects(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {

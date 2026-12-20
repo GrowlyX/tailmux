@@ -29,9 +29,10 @@ type reply struct {
 	Body   []byte `json:"body"`
 }
 
-// Match the phone's letters, numbers and hyphens, including combining
-// marks in decomposed letters. Never accept escaped path separators.
-const label = `(?:[\p{L}\p{N}]\p{M}*|-)+`
+// Both onboarding and Settings use TailnetDraft.cleanName. Keep its
+// grapheme clusters intact here. The bridge only needs a single literal
+// path segment, with no escapes, delimiters, whitespace or controls.
+const label = `[^./\\%?#\p{Z}\p{Cc}]+`
 
 var validLabel = regexp.MustCompile("^" + label + "$")
 var allowed = regexp.MustCompile(`^(GET (status|stats|peers|exit-nodes|resolve)|PUT exit-node|POST tailnets(/` + label + `/(enable|disable|logout))?|DELETE tailnets/` + label + `)$`)
