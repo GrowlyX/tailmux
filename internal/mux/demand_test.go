@@ -104,4 +104,26 @@ func TestDemandAddAndEnable(t *testing.T) {
 		}
 		return fmt.Errorf("waiting for late peer %s", ip)
 	})
+
+	// Removing a disabled login must not block a replacement with the
+	// same name, or change the selection for other nodes.
+	if err := m.SetEnabled(ctx, "work", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RemoveTailnet("work"); err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := m.AddTailnet(TailnetConfig{Name: "work", Hostname: "replacement", ControlURL: n.URL, Ephemeral: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !replacement.Enabled() || !replacement.started {
+		t.Fatal("replacement inherited the previous login's disable override")
+	}
+	if err := m.ConfigureDemand(Demand{Selected: []string{"work"}}); err != nil {
+		t.Fatal(err)
+	}
+	if home.Enabled() {
+		t.Fatal("temporary enable changed the saved selection")
+	}
 }

@@ -141,6 +141,11 @@ one per line. Choose all tailnets or a subset per interface. Save and
 reconnect to use the new rules. A configured exit node also needs its
 own tailnet. Manual switches during an automatic session are temporary.
 
+If a rule excludes a newly added tailnet, the app saves it offline.
+Choose **Enable and sign in** to connect it for setup without editing the
+rule, or **Done** to leave it off. After sign-in, save the On Demand
+rules again to include the new suffix.
+
 Sign in to both tailnets before setting up MagicDNS. On a Do Nothing
 interface, enable detection and save the learned suffixes. iOS evaluates
 those domains when disconnected. Once the tunnel starts, the first DNS

@@ -105,6 +105,10 @@ func (m *Mux) RemoveTailnet(name string) error {
 	if t == nil {
 		return os.ErrNotExist
 	}
+	// A manual override belongs to this login, not its replacement.
+	if m.demand != nil {
+		delete(m.demand.blocked, name)
+	}
 	if e := m.ExitNode(); e != nil && e.Tailnet == name {
 		m.exitCfg.Store(nil)
 	}
