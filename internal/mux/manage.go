@@ -70,10 +70,11 @@ func (m *Mux) AddTailnet(tc TailnetConfig) (*Tailnet, error) {
 	t := newTailnet(tc, prio, tailnetOpts{stateDir: m.cfg.StateDir, verbose: m.opts.Verbose, memStore: m.opts.MemStore, pins: m.cfg.pins()}, m.rebuild)
 	m.tailnets = append(m.tailnets, t)
 	m.byName[tc.Name] = t
+	t.disabled.Store(!m.selected(tc.Name))
 	ctx := m.ctx
 	m.tmu.Unlock()
 
-	if ctx != nil {
+	if ctx != nil && t.Enabled() {
 		if err := t.start(ctx); err != nil {
 			m.dropTailnet(tc.Name)
 			t.close()
@@ -290,7 +291,7 @@ func (m *Mux) serveAddTailnet(w http.ResponseWriter, r *http.Request) {
 	// Give the node a moment to reach control, so the reply carries the
 	// login URL when there is one.
 	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	for t.Enabled() && time.Now().Before(deadline) {
 		if st := t.Status(); st.AuthURL != "" || st.State == "Running" {
 			break
 		}

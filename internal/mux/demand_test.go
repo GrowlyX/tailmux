@@ -1,6 +1,7 @@
 package mux
 
 import (
+	"context"
 	"fmt"
 	"testing"
 	"time"
@@ -58,4 +59,49 @@ func TestDemandWake(t *testing.T) {
 	if m.WakeName("web."+n.Domain) || m.get("work").Enabled() {
 		t.Fatal("manual disable ignored")
 	}
+}
+
+func TestDemandAddAndEnable(t *testing.T) {
+	if testing.Short() {
+		t.Skip("starts a lab tailnet")
+	}
+	netns.SetEnabled(false)
+	defer netns.SetEnabled(true)
+	ctx := t.Context()
+	n := lab.NewTailnet(t, "home")
+	cfg := &Config{StateDir: t.TempDir(), Hostname: "test", Tailnets: []TailnetConfig{{Name: "work", ControlURL: n.URL, Ephemeral: true}}}
+	if err := cfg.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	m := New(cfg, Options{MemStore: true})
+	defer m.Close()
+	if err := m.ConfigureDemand(Demand{Selected: []string{"work"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	home, err := m.AddTailnet(TailnetConfig{Name: "home", Hostname: "phone", ControlURL: n.URL, Ephemeral: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if home.started || home.Enabled() {
+		t.Fatal("excluded addition started")
+	}
+	request, cancel := context.WithCancel(ctx)
+	err = m.SetEnabled(request, "home", true)
+	cancel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// This peer cannot be in the snapshot returned by the enable request.
+	_, ip := n.Node(t, ctx, "late")
+	lab.Eventually(t, "netmap after request cancellation", 30*time.Second, func() error {
+		for _, peer := range home.Snapshot().Peers {
+			if peer.Name == "late" {
+				return nil
+			}
+		}
+		return fmt.Errorf("waiting for late peer %s", ip)
+	})
 }

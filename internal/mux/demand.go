@@ -60,22 +60,33 @@ func (m *Mux) ConfigureDemand(policy Demand) error {
 	return m.applyDemand()
 }
 
-func (m *Mux) applyDemand() error {
+// Called under the demand lock for both existing and newly added nodes.
+func (m *Mux) selected(name string) bool {
+	d := m.demand
+	if d == nil {
+		return true
+	}
+	if d.blocked[name] {
+		return false
+	}
+	exit := m.ExitNode()
+	return d.policy.Selected == nil || slices.Contains(d.policy.Selected, name) || (exit != nil && exit.Tailnet == name)
+}
+
+func (m *Mux) lifetime() context.Context {
 	m.tmu.RLock()
-	ctx := m.ctx
-	m.tmu.RUnlock()
+	defer m.tmu.RUnlock()
+	return m.ctx
+}
+
+func (m *Mux) applyDemand() error {
+	ctx := m.lifetime()
 	if ctx == nil {
 		return nil
 	}
-	d := m.demand
 	var errs []error
 	for _, t := range m.list() {
-		name := t.cfg.Name
-		on := d.policy.Selected == nil || slices.Contains(d.policy.Selected, name)
-		if exit := m.ExitNode(); exit != nil && exit.Tailnet == name {
-			on = true
-		}
-		if err := m.switchNode(ctx, t, on && !d.blocked[name]); err != nil {
+		if err := m.switchNode(ctx, t, m.selected(t.cfg.Name)); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -91,7 +102,14 @@ func (m *Mux) switchNode(ctx context.Context, t *Tailnet, on bool) error {
 		if !on {
 			return nil
 		}
-		if err := t.start(ctx); err != nil {
+		// The IPN watcher must outlive the enable request. Only the
+		// immediate preference change below belongs to the caller.
+		lifetime := m.lifetime()
+		if lifetime == nil {
+			t.disabled.Store(true)
+			return errors.New("mux has not started")
+		}
+		if err := t.start(lifetime); err != nil {
 			t.disabled.Store(true)
 			return err
 		}
@@ -147,9 +165,7 @@ func (m *Mux) WakeName(query string) bool {
 	if t == nil {
 		return false
 	}
-	m.tmu.RLock()
-	ctx := m.ctx
-	m.tmu.RUnlock()
+	ctx := m.lifetime()
 	if ctx == nil || m.switchNode(ctx, t, true) != nil {
 		return true
 	}

@@ -13,7 +13,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     // All mutable state below belongs to applyQueue.
     private var rules = DemandRules()
     private var monitor: NWPathMonitor?
-    private var lastPath: [NWInterface.InterfaceType]?
+    private var pathState = DemandPath()
     private var desired: TunnelSettings?
     private var applied: TunnelSettings?
     private var pending: UUID?
@@ -50,18 +50,27 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                 self.monitor = watcher
                 watcher.pathUpdateHandler = { [weak self, weak watcher] path in
                     guard let self, let watcher, watcher === self.monitor else { return }
-                    let types: [NWInterface.InterfaceType] = [.wifi, .cellular, .wiredEthernet]
-                    let active = path.status == .satisfied ? types.filter(path.usesInterfaceType) : []
-                    let old = self.lastPath
-                    self.lastPath = active
-                    if old == nil {
-                        continuation.resume(returning: self.select(active, manual: manual))
-                    } else if !active.isEmpty && active != old {
-                        guard self.select(active, manual: false) else {
+                    let active: DemandPath.Link?
+                    if path.status != .satisfied { active = nil }
+                    else if path.usesInterfaceType(.wifi) { active = .wifi }
+                    else if path.usesInterfaceType(.cellular) { active = .cellular }
+                    else { active = .other }
+                    let rule = active == .wifi ? config.wifi :
+                        (active == .cellular ? config.cellular : DemandRules.Interface())
+                    let keep = rule.action == .ignore && !config.detect
+                    switch self.pathState.update(active, keepSelection: keep) {
+                    case .initial:
+                        continuation.resume(returning: self.select(rule, offline: active == nil, manual: manual))
+                    case .handoff(let firstUsable):
+                        guard self.select(rule, offline: false, manual: manual && firstUsable) else {
                             self.fail("Could not apply the network rule.")
                             return
                         }
                         self.repair()
+                    case .repair:
+                        self.repair()
+                    case .unchanged:
+                        break
                     }
                 }
                 watcher.start(queue: self.applyQueue)
@@ -95,7 +104,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private func clear() {
         monitor?.cancel()
         monitor = nil
-        lastPath = nil
+        pathState = DemandPath()
         pending = nil
         desired = nil
         applied = nil
@@ -115,13 +124,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         }
     }
 
-    private func select(_ active: [NWInterface.InterfaceType], manual: Bool) -> Bool {
+    private func select(_ rule: DemandRules.Interface, offline: Bool, manual: Bool) -> Bool {
         if !rules.enabled { return TailmuxDemand(nil) == 0 }
-        let rule = active.contains(.wifi) ? rules.wifi :
-            (active.contains(.cellular) ? rules.cellular : DemandRules.Interface())
         let domains = rules.domains(rule)
         var policy: [String: Any] = ["domains": domains]
-        if active.isEmpty || (!manual && !domains.isEmpty) {
+        if offline || (!manual && (rule.action == .never || !domains.isEmpty)) {
             policy["selected"] = [String]()
         } else if let names = rule.selected {
             policy["selected"] = names.sorted()
