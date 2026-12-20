@@ -109,12 +109,20 @@ func TestBypassRules(t *testing.T) {
 	}
 	verify("tun")
 
-	if err := l.setExit("tm0", true); err != nil {
+	v6, err := l.setExit("tm0", true)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if !v6 {
+		t.Error("setExit reported IPv6 not carried")
 	}
 	verify("exit")
 	check("exit app to internet", "1.1.1.1", "", "tm0")
-	if err := l.setExit("tm0", false); err != nil {
+	check("exit app to internet (IPv6)", "2606:4700::1111", "", "tm0")
+	if v6, err := l.setExit("tm0", true); err != nil || !v6 {
+		t.Errorf("setExit again = %v, %v; want IPv6 carried", v6, err)
+	}
+	if _, err := l.setExit("tm0", false); err != nil {
 		t.Fatal(err)
 	}
 	verify("exit off")

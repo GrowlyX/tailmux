@@ -76,9 +76,20 @@ func newOSConfig(cfg mux.TUNConfig) (osConfig, error) {
 	return d, nil
 }
 
+// tunIPv6 is the utun's IPv6 address. macOS only routes IPv6 into an
+// interface that has one, and an exit node needs ::/1 and 8000::/1 there,
+// or IPv6 would leave directly. A unique local address that nothing else
+// uses; the stack behind the TUN answers for every destination anyway.
+var tunIPv6 = netip.MustParseAddr("fd74:6d78:7475:6e::1")
+
 func (darwinOS) up(ifname string, gw netip.Addr, fake netip.Prefix, mtu int) error {
 	if err := run("/sbin/ifconfig", ifname, "inet", gw.String(), gw.String(), "netmask", "255.255.255.255", "mtu", itoa(mtu), "up"); err != nil {
 		return err
+	}
+	// Not fatal: without it only the exit node's IPv6 halves fail, and
+	// setExit reports that.
+	if err := run("/sbin/ifconfig", ifname, "inet6", tunIPv6.String(), "prefixlen", "128", "alias"); err != nil && !strings.Contains(err.Error(), routeExists) {
+		log.Printf("tun: IPv6 address on %s: %v", ifname, err)
 	}
 	return darwinOS{}.addRoute(ifname, fake)
 }
@@ -108,16 +119,18 @@ func (darwinOS) delRoute(ifname string, p netip.Prefix) error {
 // default route's interface (IP_BOUND_IF). Bound sockets ignore the
 // halves only if that interface has its own scoped default route, and
 // macOS gives one to every interface except the primary.
-func (d *darwinOS) setExit(ifname string, on bool) error {
+func (d *darwinOS) setExit(ifname string, on bool) (bool, error) {
 	var want []scopedDefault
 	if on {
 		want = primaryDefaults()
 	}
 	// The halves go in even if pinning fails, so exit traffic fails
 	// instead of leaving directly.
-	return errors.Join(d.pin(want), setExitRoutes(on,
+	pinErr := d.pin(want)
+	v6, err := setExitRoutes(on,
 		func(p netip.Prefix) error { return d.addRoute(ifname, p) },
-		func(p netip.Prefix) error { return d.delRoute(ifname, p) }))
+		func(p netip.Prefix) error { return d.delRoute(ifname, p) })
+	return v6, errors.Join(pinErr, err)
 }
 
 func primaryDefaults() []scopedDefault {
