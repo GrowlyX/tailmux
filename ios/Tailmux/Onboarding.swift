@@ -492,6 +492,8 @@ struct AddTailnetSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @State private var draft = TailnetDraft()
+    @State private var deferredName: String?
+    @State private var awaitingLogin = false
     @State private var busy = false
     @State private var error: String?
 
@@ -499,7 +501,12 @@ struct AddTailnetSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    TailnetFields(draft: $draft)
+                    if let name = deferredName {
+                        deferredSignIn(name)
+                    } else {
+                        TailnetFields(draft: $draft)
+                            .disabled(busy)
+                    }
                     if let error { Text(error).font(.callout).foregroundStyle(.red) }
                 }
                 .padding(20)
@@ -507,9 +514,9 @@ struct AddTailnetSheet: View {
             .navigationTitle("Add a tailnet")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(deferredName == nil ? "Cancel" : "Done") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    if busy { ProgressView() } else {
+                    if busy { ProgressView() } else if deferredName == nil {
                         Button("Add", action: add)
                             .disabled(draft.cleanName.isEmpty)
                             .accessibilityIdentifier("sheet-add")
@@ -520,14 +527,64 @@ struct AddTailnetSheet: View {
         .presentationDetents([.large])
     }
 
+    @ViewBuilder private func deferredSignIn(_ name: String) -> some View {
+        let node = store.tailnets.first { $0.name == name }
+        Text("\(name) saved").font(.headline)
+        if let offline = store.offline {
+            Text(offline).foregroundStyle(.secondary)
+        } else if let node, node.enabled {
+            if let url = node.authUrl.flatMap(URL.init(string:)) {
+                Button("Sign in to \(name)") { openURL(url) }
+                    .accessibilityIdentifier("deferred-login")
+                    .onChange(of: awaitingLogin, initial: true) { _, pending in
+                        guard pending else { return }
+                        awaitingLogin = false
+                        openURL(url)
+                    }
+            } else if node.needsSignature {
+                Text("Waiting for a Tailnet Lock signature. Open the tailnet for signing details.")
+            } else if node.running {
+                Text("Connected. Save your VPN On Demand rules again to use this tailnet's MagicDNS suffix.")
+            } else if let problem = node.problem {
+                Text(problem).foregroundStyle(.red)
+            } else {
+                Text(node.state ?? "Starting…")
+            }
+        } else {
+            Text("Sign-in is deferred because the current VPN rule leaves this tailnet off. You can enable it now without changing your saved rules, or turn it on later in Tailnets.")
+                .accessibilityIdentifier("deferred-sign-in")
+            Button("Enable and sign in") {
+                Task {
+                    busy = true
+                    error = nil
+                    defer { busy = false }
+                    do {
+                        try await store.api.setEnabled(name, true)
+                        awaitingLogin = true
+                    } catch {
+                        self.error = error.localizedDescription
+                    }
+                    await store.refresh()
+                }
+            }
+            .disabled(busy)
+            .accessibilityIdentifier("deferred-enable")
+        }
+    }
+
     private func add() {
         busy = true
         error = nil
         Task {
             switch await store.addTailnet(draft) {
             case .success(let t):
-                if let u = t.authUrl.flatMap(URL.init(string:)) { openURL(u) }
-                dismiss()
+                if t.enabled {
+                    if let u = t.authUrl.flatMap(URL.init(string:)) { openURL(u) }
+                    dismiss()
+                } else {
+                    draft = TailnetDraft()
+                    deferredName = t.name
+                }
             case .failure(let e):
                 error = e.localizedDescription
             }

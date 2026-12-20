@@ -1,15 +1,25 @@
+import Network
 import NetworkExtension
 import TailmuxCore
 
 /// The phone's VPN: tailmux runs here, joined to every tailnet, and the
 /// tunnel carries what they claim. Everything else stays on the normal
 /// network unless an exit node is picked.
-final class PacketTunnelProvider: NEPacketTunnelProvider {
+final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     /// Packet tunnels are killed above about 50 MB; leave room for the
     /// Go runtime and the system's own allocations.
     private static let goMemoryLimit: Int64 = 36 << 20
 
+    // All mutable state below belongs to applyQueue.
+    private var rules = DemandRules()
+    private var monitor: NWPathMonitor?
+    private var pathState = DemandPath()
+    private var desired: TunnelSettings?
     private var applied: TunnelSettings?
+    private var pending: UUID?
+    private var retries = 0
+    private var asleep = false
+    private var force = false
     private let applyQueue = DispatchQueue(label: "tailmux.settings")
 
     override func startTunnel(options: [String: NSObject]?) async throws {
@@ -18,10 +28,58 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         }
         // The utun only exists once settings are set. Start with just the
         // fake range; tailmux sends the full set as it learns routes.
-        try await setTunnelNetworkSettings(Self.initialSettings())
+        let config = DemandRules.load(protocolConfiguration)
+        let initial = Self.initialSettings()
+        if config.enabled {
+            let domains = Set(config.domains(config.wifi).keys).union(config.domains(config.cellular).keys)
+            if !domains.isEmpty {
+                let dns = NEDNSSettings(servers: ["198.18.0.53"])
+                dns.matchDomains = domains.sorted()
+                initial.dnsSettings = dns
+            }
+        }
+        try await setTunnelNetworkSettings(initial)
         let fd = TailmuxFindTunnelFD()
         guard fd >= 0 else { throw tunnelError("Couldn't find the tunnel's file descriptor.") }
 
+        let manual = options?["manual"] as? Bool == true
+        let ready: Bool = await withCheckedContinuation { continuation in
+            applyQueue.async { [self] in
+                self.rules = config
+                let watcher = NWPathMonitor()
+                self.monitor = watcher
+                watcher.pathUpdateHandler = { [weak self, weak watcher] path in
+                    guard let self, let watcher, watcher === self.monitor else { return }
+                    let active: DemandPath.Link?
+                    if path.status != .satisfied { active = nil }
+                    else if path.usesInterfaceType(.wifi) { active = .wifi }
+                    else if path.usesInterfaceType(.cellular) { active = .cellular }
+                    else { active = .other }
+                    let rule = active == .wifi ? config.wifi :
+                        (active == .cellular ? config.cellular : DemandRules.Interface())
+                    let keep = rule.action == .ignore && !config.detect
+                    switch self.pathState.update(active, keepSelection: keep) {
+                    case .initial:
+                        continuation.resume(returning: self.select(rule, offline: active == nil, manual: manual))
+                    case .handoff(let firstUsable):
+                        guard self.select(rule, offline: false, manual: manual && firstUsable) else {
+                            self.fail("Could not apply the network rule.")
+                            return
+                        }
+                        self.repair()
+                    case .repair:
+                        self.repair()
+                    case .unchanged:
+                        break
+                    }
+                }
+                watcher.start(queue: self.applyQueue)
+            }
+        }
+        guard ready else {
+            applyQueue.sync { clear() }
+            throw tunnelError("Could not select tailnets for this network.")
+        }
         TailmuxSetMemoryLimit(Self.goMemoryLimit)
         let me = Unmanaged.passUnretained(self).toOpaque()
         let err = Shared.configURL.path.withCString { path in
@@ -32,31 +90,115 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             }, me)
         }
         if let err {
+            applyQueue.sync { clear() }
             defer { free(err) }
             throw tunnelError(String(cString: err))
         }
     }
 
     override func stopTunnel(with reason: NEProviderStopReason) async {
+        applyQueue.sync { clear() }
         TailmuxStop()
     }
 
-    override func sleep() async {}
-    override func wake() {}
+    private func clear() {
+        monitor?.cancel()
+        monitor = nil
+        pathState = DemandPath()
+        pending = nil
+        desired = nil
+        applied = nil
+        retries = 0
+        asleep = false
+        force = false
+    }
 
-    // MARK: settings
+    override func sleep() async {
+        applyQueue.sync { asleep = true }
+    }
+
+    override func wake() {
+        applyQueue.async {
+            self.asleep = false
+            self.repair()
+        }
+    }
+
+    private func select(_ rule: DemandRules.Interface, offline: Bool, manual: Bool) -> Bool {
+        if !rules.enabled { return TailmuxDemand(nil) == 0 }
+        let domains = rules.domains(rule)
+        var policy: [String: Any] = ["domains": domains]
+        if offline || (!manual && (rule.action == .never || !domains.isEmpty)) {
+            policy["selected"] = [String]()
+        } else if let names = rule.selected {
+            policy["selected"] = names.sorted()
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: policy) else { return false }
+        return String(decoding: data, as: UTF8.self).withCString {
+            TailmuxDemand(UnsafeMutablePointer(mutating: $0)) == 0
+        }
+    }
+
+    private func repair() {
+        guard monitor != nil, !asleep else { return }
+        TailmuxRepair()
+        force = true
+        applyLatest()
+    }
+
+    private func fail(_ message: String) {
+        clear()
+        TailmuxStop()
+        cancelTunnelWithError(tunnelError(message))
+    }
 
     private func received(_ json: String) {
-        guard let s = try? Self.decoder.decode(TunnelSettings.self, from: Data(json.utf8)) else { return }
-        // Called on a Go thread. Apply in order, one at a time.
         applyQueue.async { [weak self] in
-            guard let self, s != self.applied else { return }
-            let done = DispatchSemaphore(value: 0)
-            self.setTunnelNetworkSettings(Self.networkSettings(s)) { error in
-                if let error { NSLog("tailmux: applying settings: \(error)") } else { self.applied = s }
-                done.signal()
+            guard let self, self.monitor != nil else { return }
+            guard let settings = try? Self.decoder.decode(TunnelSettings.self, from: Data(json.utf8)),
+                  !settings.gateway.isEmpty else {
+                self.fail("Packet tunnel lost. Reconnect the VPN.")
+                return
             }
-            done.wait()
+            self.desired = settings
+            self.applyLatest()
+        }
+    }
+
+    private func applyLatest() {
+        guard !asleep, pending == nil, let settings = desired, force || settings != applied else { return }
+        force = false
+        let id = UUID()
+        pending = id
+        applyQueue.asyncAfter(deadline: .now() + 15) { [weak self] in
+            guard let self, self.pending == id else { return }
+            self.fail("Timed out applying VPN settings.")
+        }
+        setTunnelNetworkSettings(Self.networkSettings(settings)) { [weak self] error in
+            self?.applyQueue.async { [weak self] in
+                guard let self, self.pending == id else { return }
+                self.pending = nil
+                if error != nil {
+                    guard self.retries < 3 else {
+                        self.fail("Could not restore VPN routes and DNS.")
+                        return
+                    }
+                    self.force = true
+                    let delay = 1 << self.retries
+                    self.retries += 1
+                    let ticket = UUID()
+                    self.pending = ticket
+                    self.applyQueue.asyncAfter(deadline: .now() + .seconds(delay)) { [weak self] in
+                        guard let self, self.pending == ticket else { return }
+                        self.pending = nil
+                        self.applyLatest()
+                    }
+                    return
+                }
+                self.applied = settings
+                self.retries = 0
+                self.applyLatest()
+            }
         }
     }
 
@@ -108,6 +250,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
             s.ipv6Settings = ip6
         }
 
+        guard t.domains?.isEmpty == false else { return s }
         let dns = NEDNSSettings(servers: [t.dns])
         // "." means every name (an exit node is in use); "" is iOS for that.
         dns.matchDomains = (t.domains ?? []).map { $0 == "." ? "" : $0 }

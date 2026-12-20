@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/GrowlyX/tailmux/internal/mux"
+	"github.com/tailscale/wireguard-go/tun"
 	"github.com/tailscale/wireguard-go/tun/tuntest"
 	"golang.org/x/net/dns/dnsmessage"
 	"gvisor.dev/gvisor/pkg/tcpip"
@@ -85,5 +87,41 @@ func TestStartOn(t *testing.T) {
 	resp.Body.Close()
 	if string(body) != "bravo web" {
 		t.Errorf("web.bravo: %q", body)
+	}
+}
+
+// A failed read must return control to the provider, not start a retry
+// loop against an already consumed device.
+type lostDevice struct{ tun.Device }
+
+func (lostDevice) Read([]byte, []tun.ReadPacket) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestExternalDeviceLoss(t *testing.T) {
+	cfg := &mux.Config{StateDir: t.TempDir(), Tailnets: []mux.TailnetConfig{{Name: "lab"}}}
+	if err := cfg.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	m := mux.New(cfg, mux.Options{MemStore: true})
+	defer m.Close()
+	s, err := StartOn(t.Context(), m, cfg, lostDevice{tuntest.NewChannelTUN().TUN()}, func(Settings) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	select {
+	case <-s.Done():
+	case <-time.After(3 * time.Second):
+		t.Fatal("device loss never reached owner")
+	}
+}
+
+func TestExternalCloseDrainsSettings(t *testing.T) {
+	e := &externalOS{apply: func(Settings) { t.Error("late settings callback") }, dns: netip.MustParseAddr("198.18.0.53")}
+	e.changed()
+	e.close("")
+	e.flush()
+	e.changed()
+	if e.timer != nil {
+		t.Fatal("timer rearmed after close")
 	}
 }

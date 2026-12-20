@@ -16,6 +16,8 @@ char *TailmuxStart(char *config_path, int tun_fd, tailmux_settings_fn fn, void *
 
 /// Stops tailmux and waits for its tailnets to close.
 void TailmuxStop(void);
+void TailmuxRepair(void);
+int TailmuxDemand(char *policy);
 
 /// The packet tunnel's utun descriptor in this process, or -1.
 int TailmuxFindTunnelFD(void);

@@ -42,6 +42,8 @@ import (
 func main() {}
 
 type instance struct {
+	workers sync.WaitGroup
+
 	cancel context.CancelFunc
 	m      *mux.Mux
 	sys    *tun.System
@@ -122,9 +124,10 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 	cfg.Updates.Check = &f // the App Store updates the app
 
 	inst = &instance{}
+	starting := inst
 	defer func() {
 		if err != nil {
-			inst.stop()
+			starting.stop()
 		}
 	}()
 	if lf, err := os.OpenFile(filepath.Join(cfg.StateDir, "tailmux.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600); err == nil {
@@ -137,6 +140,11 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 	m := mux.New(cfg, mux.Options{})
 	m.ConfigPath = path
 	inst.m = m
+	if fd >= 0 && nextPolicy != nil {
+		if err := m.ConfigureDemand(*nextPolicy); err != nil {
+			return nil, err
+		}
+	}
 	if err := m.PinStates(); err != nil {
 		log.Printf("config: recording state directories: %v", err)
 	}
@@ -157,8 +165,15 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 	ctx, cancel := context.WithCancel(context.Background())
 	inst.cancel = cancel
 	if fd >= 0 {
-		dev, err := wgtun.CreateTUNFromFile(os.NewFile(uintptr(fd), "utun"), cfg.TUN.MTU)
+		// The provider owns the original descriptor for its whole lifetime.
+		owned, err := unix.Dup(fd)
 		if err != nil {
+			return nil, err
+		}
+		file := os.NewFile(uintptr(owned), "utun")
+		dev, err := wgtun.CreateTUNFromFile(file, cfg.TUN.MTU)
+		if err != nil {
+			file.Close()
 			return nil, fmt.Errorf("packet tunnel: %w", err)
 		}
 		sys, err := tun.StartOn(ctx, m, cfg, dev, apply)
@@ -167,13 +182,21 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 			return nil, err
 		}
 		inst.sys = sys
+		inst.workers.Go(func() {
+			<-sys.Done()
+			if err := ctx.Err(); err == nil {
+				apply(tun.Settings{}) // invalid gateway signals a lost device
+			}
+		})
 		m.TUNStatus = func() any {
 			return map[string]any{"interface": sys.Interface(), "fake_range": sys.FakeIPs().Prefix().String(), "dns": true}
 		}
 	}
 	// Tailnets that need a login keep trying in the background; the app
 	// shows their login links from /status.
+	inst.workers.Add(1)
 	go func() {
+		defer inst.workers.Done()
 		if err := m.Start(ctx); err != nil && !errors.Is(err, context.Canceled) {
 			log.Printf("start: %v", err)
 		}
@@ -186,6 +209,7 @@ func (i *instance) stop() {
 	if i.cancel != nil {
 		i.cancel()
 	}
+	i.workers.Wait()
 	if i.sys != nil {
 		i.sys.Close()
 	}
@@ -198,5 +222,14 @@ func (i *instance) stop() {
 	if i.logf != nil {
 		log.SetOutput(io.Discard)
 		i.logf.Close()
+	}
+}
+
+//export TailmuxRepair
+func TailmuxRepair() {
+	mu.Lock()
+	defer mu.Unlock()
+	if running != nil && running.sys != nil {
+		running.sys.Repair("network changed")
 	}
 }

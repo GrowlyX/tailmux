@@ -125,7 +125,7 @@ final class Store {
         poller = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
-                try? await Task.sleep(for: .seconds(1))
+                try? await Task.sleep(for: .seconds(self?.offline == nil ? 1 : 5))
             }
         }
     }

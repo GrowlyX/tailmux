@@ -61,6 +61,12 @@ struct SettingsView: View {
                     }
                 }
                 .accessibilityIdentifier("vpn-toggle")
+                .disabled(phone.savingRules)
+                NavigationLink {
+                    DemandView(rules: phone.rules)
+                } label: {
+                    LabeledContent("VPN On Demand", value: phone.onDemand ? "On" : "Off")
+                }
             } else {
                 Button("Install VPN") {
                     Task { if await phone.installVPN() { phone.connectVPN() } }
