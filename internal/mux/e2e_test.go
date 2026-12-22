@@ -25,6 +25,7 @@ import (
 	"tailscale.com/client/local"
 	"tailscale.com/cmd/tailscale/cli"
 	"tailscale.com/net/netns"
+	"tailscale.com/tailcfg"
 )
 
 func TestEndToEnd(t *testing.T) {
@@ -512,6 +513,68 @@ func TestEndToEnd(t *testing.T) {
 		if got, _ := read(private); got != "" {
 			t.Errorf("127.0.0.1-only service reached from the tailnet: %q", got)
 		}
+	})
+
+	t.Run("taildrop both ways", func(t *testing.T) {
+		// Lab nodes each have their own user; these caps stand in for "same owner".
+		alpha.Control.SetGlobalAppCaps(tailcfg.PeerCapMap{
+			tailcfg.PeerCapabilityFileSharingTarget: nil,
+			tailcfg.PeerCapabilityFileSharingSend:   nil,
+		})
+		sender, _ := alpha.Node(t, ctx, "taildrop-sender")
+		slc, err := sender.LocalClient()
+		if err != nil {
+			t.Fatal(err)
+		}
+		self, err := m.Tailnet("alpha").srv.LocalClient()
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := self.StatusWithoutPeers(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var target tailcfg.StableNodeID
+		lab.Eventually(t, "tailmux is a Taildrop target", 30*time.Second, func() error {
+			targets, err := slc.FileTargets(ctx)
+			if err != nil {
+				return err
+			}
+			for _, ft := range targets {
+				if ft.Node.StableID == st.Self.ID {
+					target = ft.Node.StableID
+					return nil
+				}
+			}
+			return fmt.Errorf("not among %d targets", len(targets))
+		})
+		const content = "a screenshot"
+		if err := slc.PushFile(ctx, target, int64(len(content)), "shot.png", strings.NewReader(content)); err != nil {
+			t.Fatal(err)
+		}
+
+		// Fetched the way a user would, through the CLI.
+		dir := t.TempDir()
+		if err := tscli.Run(ctx, httpLn.Addr().String(), "alpha", []string{"file", "get", dir}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(filepath.Join(dir, "shot.png")); string(got) != content {
+			t.Errorf("received %q, %v", got, err)
+		}
+
+		// And the other way: `file cp` from this machine to the peer.
+		out := filepath.Join(t.TempDir(), "reply.txt")
+		os.WriteFile(out, []byte("thanks"), 0o600)
+		if err := tscli.Run(ctx, httpLn.Addr().String(), "alpha", []string{"file", "cp", out, "taildrop-sender:"}); err != nil {
+			t.Fatal(err)
+		}
+		lab.Eventually(t, "the peer got the reply", 10*time.Second, func() error {
+			files, err := slc.WaitingFiles(ctx)
+			if err != nil || len(files) != 1 || files[0].Name != "reply.txt" {
+				return fmt.Errorf("waiting files %v, %v", files, err)
+			}
+			return nil
+		})
 	})
 
 	// bravo has shields_up: tailmux still reaches its devices, but none

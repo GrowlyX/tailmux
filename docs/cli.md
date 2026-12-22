@@ -32,6 +32,20 @@ Commands that talk to the node, such as `status`, `ip`, `ping`, `whois`,
 instead, see [sharing services](setup.md#sharing-services-from-this-machine).
 tailmux replaces `serve` changes on ports the config lists when it starts.
 
+### Taildrop
+
+Each tailnet's node sends and receives files like the official client:
+
+```sh
+tailmux cli -profile home file cp report.pdf laptop:
+tailmux cli -profile home file get ~/Downloads            # fetch what arrived
+tailmux cli -profile home file get --wait --loop ~/Downloads   # keep fetching
+```
+
+The usual Taildrop rules apply: only your own devices, or devices the
+tailnet policy grants file sharing. Received files wait in the tailnet's
+state directory until `file get` fetches them.
+
 Not useful here:
 
 - `ssh`: plain `ssh host` already reaches every tailnet through tailmux.
