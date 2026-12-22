@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -516,6 +517,9 @@ func TestEndToEnd(t *testing.T) {
 	})
 
 	t.Run("taildrop both ways", func(t *testing.T) {
+		if runtime.GOOS == "windows" {
+			t.Skip("no Taildrop on Windows")
+		}
 		// Lab nodes each have their own user; these caps stand in for "same owner".
 		alpha.Control.SetGlobalAppCaps(tailcfg.PeerCapMap{
 			tailcfg.PeerCapabilityFileSharingTarget: nil,
@@ -575,6 +579,44 @@ func TestEndToEnd(t *testing.T) {
 			}
 			return nil
 		})
+	})
+
+	// PeerAPI skips the packet filter and Taildrop ignores shields-up:
+	// tailmux has to keep files from a shields-up tailnet out itself.
+	t.Run("shields up refuses taildrop", func(t *testing.T) {
+		bravo.Control.SetGlobalAppCaps(tailcfg.PeerCapMap{
+			tailcfg.PeerCapabilityFileSharingTarget: nil,
+			tailcfg.PeerCapabilityFileSharingSend:   nil,
+		})
+		sender, _ := bravo.Node(t, ctx, "shielded-sender")
+		slc, err := sender.LocalClient()
+		if err != nil {
+			t.Fatal(err)
+		}
+		self, err := m.Tailnet("bravo").lc.StatusWithoutPeers(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Taildrop's target check doesn't look at shields-up either, so
+		// tailmux still shows up as a target: only the transfer must fail.
+		lab.Eventually(t, "the sender sees tailmux", 30*time.Second, func() error {
+			targets, err := slc.FileTargets(ctx)
+			if err != nil {
+				return err
+			}
+			for _, ft := range targets {
+				if ft.Node.StableID == self.Self.ID {
+					return nil
+				}
+			}
+			return fmt.Errorf("not among %d targets", len(targets))
+		})
+		pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		const content = "should not arrive"
+		if err := slc.PushFile(pctx, self.Self.ID, int64(len(content)), "blocked.txt", strings.NewReader(content)); err == nil {
+			t.Error("a shields-up tailnet sent a file to this machine")
+		}
 	})
 
 	// bravo has shields_up: tailmux still reaches its devices, but none

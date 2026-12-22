@@ -44,7 +44,9 @@ tailmux cli -profile home file get --wait --loop ~/Downloads   # keep fetching
 
 The usual Taildrop rules apply: only your own devices, or devices the
 tailnet policy grants file sharing. Received files wait in the tailnet's
-state directory until `file get` fetches them.
+state directory until `file get` fetches them. A tailnet with
+`shields_up` can't send files to this machine. Not on Windows: each tailnet
+would rewrite the shared "Send with Tailscale" Explorer menu entry.
 
 Not useful here:
 

@@ -127,6 +127,11 @@ func (t *Tailnet) start(ctx context.Context) error {
 		return fmt.Errorf("%s: %w", t.cfg.Name, err)
 	}
 	t.started = true
+	if t.cfg.ShieldsUp {
+		if err := blockPeerAPI(t.srv); err != nil {
+			return fmt.Errorf("%s: %w", t.cfg.Name, err)
+		}
+	}
 	lc, err := t.srv.LocalClient()
 	if err != nil {
 		return err
