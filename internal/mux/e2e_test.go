@@ -27,6 +27,7 @@ import (
 	"tailscale.com/cmd/tailscale/cli"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
+	"tailscale.com/tailcfg/peercap"
 )
 
 func TestEndToEnd(t *testing.T) {
@@ -522,8 +523,8 @@ func TestEndToEnd(t *testing.T) {
 		}
 		// Lab nodes each have their own user; these caps stand in for "same owner".
 		alpha.Control.SetGlobalAppCaps(tailcfg.PeerCapMap{
-			tailcfg.PeerCapabilityFileSharingTarget: nil,
-			tailcfg.PeerCapabilityFileSharingSend:   nil,
+			peercap.FileSharingTarget: nil,
+			peercap.FileSharingSend:   nil,
 		})
 		sender, _ := alpha.Node(t, ctx, "taildrop-sender")
 		slc, err := sender.LocalClient()
@@ -585,8 +586,8 @@ func TestEndToEnd(t *testing.T) {
 	// tailmux has to keep files from a shields-up tailnet out itself.
 	t.Run("shields up refuses taildrop", func(t *testing.T) {
 		bravo.Control.SetGlobalAppCaps(tailcfg.PeerCapMap{
-			tailcfg.PeerCapabilityFileSharingTarget: nil,
-			tailcfg.PeerCapabilityFileSharingSend:   nil,
+			peercap.FileSharingTarget: nil,
+			peercap.FileSharingSend:   nil,
 		})
 		sender, _ := bravo.Node(t, ctx, "shielded-sender")
 		slc, err := sender.LocalClient()
