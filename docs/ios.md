@@ -1,0 +1,120 @@
+# iOS app
+
+tailmux for iPhone and iPad. It runs two ways, picked during onboarding:
+
+- **On this iPhone.** The phone runs tailmux itself and joins each tailnet
+  with its own login. tailmux runs as a VPN, so every app can reach every
+  tailnet: `web.home`, MagicDNS names, subnet routes, and overlapping IPs kept
+  apart, the same as on a Mac in [TUN mode](tun.md).
+- **On my Mac.** A remote for a tailmux daemon on another machine.
+
+The app has four tabs:
+
+- **Tailnets**: a header that lights one dot per connected tailnet and says
+  where tailmux is running. Below it, a switch per tailnet, live throughput,
+  and the exit node. A tailnet's page has its IPs, subnet routes, Tailnet Lock
+  state with the signing command, and sign-in and sign-out.
+- **Devices**: every device in every tailnet, searchable by name or IP.
+- **Reach**: type `web.home` or `10.0.0.5:8080`. The app shows which tailnet
+  tailmux picks and why, then fetches the address through tailmux.
+- **Settings**: the VPN, adding and removing tailnets, and starting over.
+
+## Onboarding
+
+1. **Welcome.**
+2. **Where are your tailnets?** Pick "On this iPhone" or "On my Mac".
+3. On this iPhone:
+   - **Add a tailnet**: a name (it becomes `host.<name>`), a login server
+     (Tailscale, or a custom URL for Headscale), and an optional auth key.
+   - **Install the VPN**: iOS asks you to allow adding a VPN configuration.
+   - **Sign in**: each tailnet without an auth key shows a **Sign in** button
+     that opens its login page. You can add more tailnets here.
+4. On my Mac: enter the daemon's address. See [below](#reaching-a-mac).
+
+## How the VPN works
+
+`ios/core` builds tailmux's Go daemon as a C library (`TailmuxCore.xcframework`).
+The packet tunnel extension (`ios/TailmuxTunnel`) starts it on the tunnel's
+file descriptor, using the same TUN engine as macOS and Linux (`tun.StartOn`).
+iOS doesn't let it run `route` or write resolver files. Instead, tailmux sends
+the routes and DNS domains it wants, and the extension applies them with
+`NEPacketTunnelNetworkSettings`. Only tailnet traffic enters the tunnel:
+
+- the fake-IP range,
+- each device's address,
+- subnet routes,
+- `100.64.0.0/10`,
+- the DNS domains tailmux answers.
+
+Everything else stays on the normal network, unless an exit node is picked.
+
+The app talks to the phone's tailmux through the same local API as the menu
+bar app, on `127.0.0.1:41056`. Without the VPN (in the simulator, or if you
+skip that step), tailmux runs inside the app. Your tailnets then work in
+tailmux itself, but not in other apps.
+
+iOS runs one VPN at a time, so the official Tailscale app's VPN has to be off
+while tailmux's is on. iOS also stops a VPN extension that uses more than about
+50 MB. tailmux caps its Go heap at 36 MB. In the simulator, two lab tailnets
+added about 8 MB to the app's footprint, but large tailnets will use more.
+
+## Reaching a Mac
+
+The daemon's API listens on `127.0.0.1:1056` by default, which only the Mac
+itself (and its simulators) can reach. For a phone, set `http` in the config to
+an address the phone can reach, such as the Mac's tailnet IP, and enter that IP
+in the app. The API only answers requests whose host is an IP address, so a
+MagicDNS name won't work.
+
+The API has no login. Anyone who can reach that address can switch your
+tailnets and use the proxy, so don't bind it to `0.0.0.0` on a network you
+don't trust.
+
+## Building
+
+You need Xcode, Go, and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
+
+```sh
+cd ios
+scripts/build-core.sh       # the Go core, for iPhone and the simulator
+xcodegen generate
+open Tailmux.xcodeproj
+```
+
+To install on a device, set `DEVELOPMENT_TEAM` in `project.yml`. The team needs
+two capabilities:
+
+- the **Network Extension** capability, with packet tunnel;
+- the app group `group.dev.growlyx.tailmux`.
+
+The simulator builds without a team, but it can't run the VPN.
+
+The app shares `macos/TailmuxBar/Sources/TailmuxBar/API.swift` with the menu
+bar app. `scripts/render-icon.swift` draws the app icon.
+
+## End-to-end tests
+
+`ios/scripts/e2e.sh` runs the UI tests on a simulator against the
+[lab](development.md#the-lab), and records each one to `ios/build/e2e/<test>.mp4`:
+
+```sh
+TAILMUX_LAB=/tmp/lab.json go test ./internal/mux -run 'TestLab$' -timeout 0 &
+go run ./cmd/tailmux up -config /tmp/lab.json &
+LAB_CONFIG=/tmp/lab.json ios/scripts/e2e.sh
+```
+
+- `testOnThisIPhone` onboards from a fresh install. It joins alpha and bravo
+  from the simulator's own tailmux, checks that the VPN step explains why the
+  simulator can't install a VPN, and that both tailnets' devices are listed.
+  Then it fetches `web.alpha` and `web.bravo`, which have the same IP, and gets
+  each tailnet's own answer.
+- `testOnMyMac` onboards against the lab daemon, fetches both `web` devices,
+  turns bravo off and checks the fetch fails, then turns bravo back on and
+  checks it works again.
+
+`E2E_PAUSE=0` skips the pauses that make the recordings easy to follow.
+`SIM_DEVICE` picks the simulator.
+
+`go test ./internal/tun -run TestStartOn` checks the VPN path without a phone.
+It runs tailmux on a stand-in device and checks the routes and DNS it asks for,
+then resolves and fetches `web.bravo` through that device.

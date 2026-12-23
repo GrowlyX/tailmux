@@ -1,0 +1,28 @@
+// The C interface of ios/core (tailmux built with -buildmode=c-archive).
+#pragma once
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/// Receives the routes and DNS the packet tunnel should claim, as JSON.
+typedef void (*tailmux_settings_fn)(const char *json, void *ctx);
+
+/// Starts tailmux from the config file at config_path. With tun_fd >= 0
+/// it also runs on that packet tunnel and calls fn as settings change.
+/// Returns NULL, or an error message the caller frees.
+char *TailmuxStart(char *config_path, int tun_fd, tailmux_settings_fn fn, void *ctx);
+
+/// Stops tailmux and waits for its tailnets to close.
+void TailmuxStop(void);
+
+/// The packet tunnel's utun descriptor in this process, or -1.
+int TailmuxFindTunnelFD(void);
+
+/// Caps the Go heap, in bytes.
+void TailmuxSetMemoryLimit(long long bytes);
+
+#ifdef __cplusplus
+}
+#endif

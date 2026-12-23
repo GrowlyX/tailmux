@@ -1,0 +1,166 @@
+import XCTest
+
+/// Drives the app from a fresh install against the lab's tailnets:
+///
+///	TAILMUX_LAB=/tmp/lab.json go test ./internal/mux -run 'TestLab$' -timeout 0 &
+///	tailmux up -config /tmp/lab.json &
+///	ios/scripts/e2e.sh
+///
+/// The lab's alpha and bravo both have a `web` device at the same IP, so
+/// a right answer from each proves tailmux sent it down the right tailnet.
+final class EndToEndTests: XCTestCase {
+    var app: XCUIApplication!
+    let env = ProcessInfo.processInfo.environment
+
+    /// Slows the run down so the recording can be followed. 0 in CI.
+    var pause: UInt32 { UInt32(env["E2E_PAUSE"] ?? "1") ?? 1 }
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-reset"]
+    }
+
+    /// tailmux on the phone itself: onboarding joins two lab tailnets, and
+    /// the app reaches devices in both through its own tailmux.
+    func testOnThisIPhone() throws {
+        let alpha = try XCTUnwrap(env["LAB_ALPHA"], "LAB_ALPHA: alpha's control URL")
+        let bravo = try XCTUnwrap(env["LAB_BRAVO"], "LAB_BRAVO: bravo's control URL")
+        app.launch()
+
+        tap("get-started")
+        tap("mode-phone")
+
+        // The first tailnet: alpha, on the lab's control server.
+        type("tn-name", "alpha")
+        app.buttons["Custom"].tap()
+        type("tn-server", alpha)
+        tap("tn-add")
+
+        // The simulator can't run VPNs: installing fails with an
+        // explanation, and tailmux runs in the app instead.
+        tap("vpn-install")
+        XCTAssertTrue(element("vpn-error").waitForExistence(timeout: 20), "explains the VPN can't be installed here")
+        sleep(pause * 2)
+        tap("vpn-skip")
+
+        // alpha signs in by itself (the lab needs no login), then bravo.
+        XCTAssertTrue(wait(element("signin-alpha"), labelContains: "devices online", timeout: 60), "alpha connects")
+        sleep(pause)
+        tap("add-another")
+        type("tn-name", "bravo")
+        app.buttons["Custom"].tap()
+        type("tn-server", bravo)
+        tap("sheet-add")
+        XCTAssertTrue(wait(element("signin-bravo"), labelContains: "devices online", timeout: 60), "bravo connects")
+        sleep(pause * 2)
+        tap("finish")
+
+        // The header lights a dot per tailnet and says where tailmux runs.
+        XCTAssertTrue(wait(element("summary"), labelContains: "2 of 2 connected", timeout: 30))
+        XCTAssertTrue(element("summary").label.contains("In the app"))
+        sleep(pause * 2)
+
+        app.tabBars.buttons["Devices"].tap()
+        XCTAssertTrue(element("peer-web.alpha").waitForExistence(timeout: 20))
+        sleep(pause)
+        // bravo's devices are further down a lazy list.
+        app.swipeUp()
+        XCTAssertTrue(element("peer-web.bravo").waitForExistence(timeout: 10))
+        sleep(pause)
+
+        app.tabBars.buttons["Reach"].tap()
+        reach("web.alpha", expect: "alpha web", tailnet: "alpha")
+        reach("web.bravo", expect: "bravo web", tailnet: "bravo")
+
+        app.tabBars.buttons["Settings"].tap()
+        XCTAssertTrue(element("mode").waitForExistence(timeout: 5))
+        sleep(pause * 2)
+    }
+
+    /// The app as a remote for a Mac's tailmux (the lab daemon).
+    func testOnMyMac() {
+        app.launch()
+        tap("get-started")
+        tap("mode-mac")
+        type("mac-address", env["MAC_API"] ?? "127.0.0.1:21056")
+        XCTAssertTrue(element("mac-found").waitForExistence(timeout: 20), "finds the Mac's tailnets")
+        sleep(pause * 2)
+        tap("finish")
+
+        XCTAssertTrue(wait(element("summary"), labelContains: "3 of 3 connected", timeout: 30))
+        sleep(pause)
+
+        // Same IP, two tailnets, two different answers.
+        app.tabBars.buttons["Reach"].tap()
+        reach("web.alpha", expect: "alpha web", tailnet: "alpha")
+        reach("web.bravo", expect: "bravo web", tailnet: "bravo")
+
+        // Turn bravo off on the Mac: the fetch fails.
+        app.tabBars.buttons["Tailnets"].tap()
+        flip("bravo")
+        XCTAssertTrue(wait(element("summary"), labelContains: "2 of 3 connected", timeout: 20))
+        XCTAssertEqual(app.staticTexts["state-bravo"].label, "Off")
+        sleep(pause)
+        app.tabBars.buttons["Reach"].tap()
+        submit("web.bravo")
+        XCTAssertTrue(element("fetch-error").waitForExistence(timeout: 20), "fetch fails with bravo off")
+        sleep(pause * 2)
+
+        // And back on: it works again.
+        app.tabBars.buttons["Tailnets"].tap()
+        flip("bravo")
+        XCTAssertTrue(wait(element("summary"), labelContains: "3 of 3 connected", timeout: 60))
+        sleep(pause)
+        app.tabBars.buttons["Reach"].tap()
+        reach("web.bravo", expect: "bravo web", tailnet: "bravo")
+    }
+
+    // MARK: helpers
+
+    private func element(_ id: String) -> XCUIElement {
+        app.descendants(matching: .any)[id]
+    }
+
+    private func tap(_ id: String) {
+        let e = element(id)
+        XCTAssertTrue(e.waitForExistence(timeout: 15), "\(id) exists")
+        e.tap()
+    }
+
+    /// Types into a field and presses Return. Return dismisses the
+    /// keyboard: snapshots taken while the iOS 27 simulator keyboard is
+    /// up can hang.
+    private func type(_ id: String, _ text: String) {
+        let field = element(id)
+        XCTAssertTrue(field.waitForExistence(timeout: 10), "\(id) exists")
+        field.tap()
+        if let v = field.value as? String, !v.isEmpty, v != field.placeholderValue {
+            field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: v.count))
+        }
+        field.typeText(text + "\n")
+    }
+
+    private func wait(_ e: XCUIElement, labelContains s: String, timeout: TimeInterval) -> Bool {
+        let p = NSPredicate(format: "label CONTAINS %@", s)
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: e)], timeout: timeout) == .completed
+    }
+
+    private func submit(_ host: String) {
+        type("host", host)
+    }
+
+    private func reach(_ host: String, expect body: String, tailnet: String) {
+        submit(host)
+        XCTAssertTrue(app.staticTexts[body].waitForExistence(timeout: 20), "\(host) answers \(body)")
+        XCTAssertTrue(element("route-tailnet").label.contains(tailnet), "\(host) routes via \(tailnet)")
+        sleep(pause * 2)
+    }
+
+    private func flip(_ name: String) {
+        let s = app.switches["toggle-\(name)"]
+        XCTAssertTrue(s.waitForExistence(timeout: 5))
+        // The switch's own hit area is its right half on iOS 26+.
+        s.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).tap()
+    }
+}

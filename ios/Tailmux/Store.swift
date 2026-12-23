@@ -1,0 +1,288 @@
+import Foundation
+import Observation
+
+/// What GET /resolve answers: which tailnet a destination goes to, and why.
+struct ResolveResponse: Decodable {
+    struct Target: Decodable {
+        var host: String
+        var tailnet: String?
+        var decision: Decision?
+        var ips: [String]?
+    }
+
+    struct Decision: Decodable {
+        var tailnet: String?
+        var kind: String?
+        var peer: String?
+        var query: String?
+    }
+
+    var target: Target?
+    var error: String?
+}
+
+/// One fetch made through the daemon's HTTP proxy.
+struct FetchResult {
+    var url: String
+    var status: Int?
+    var body: String
+    var millis: Int
+    var error: String?
+}
+
+/// Polls the daemon once a second and holds what the screens show.
+@MainActor @Observable
+final class Store {
+    var status: StatusResponse?
+    var stats: [String: TailnetStats] = [:]
+    var peers: [PeerInfo] = []
+    var exitNodes: [ExitNodeInfo] = []
+    var offline: String?
+    var pending: Set<String> = []
+    var actionError: String?
+
+    private(set) var api: API
+    private var poller: Task<Void, Never>?
+    private var ticks = 0
+
+    /// Where the tailnets live; nil until onboarding picks.
+    private(set) var mode: RunMode?
+    var onboarded: Bool {
+        didSet { UserDefaults.standard.set(onboarded, forKey: "onboarded") }
+    }
+
+    /// A Mac's API, e.g. http://100.101.102.103:1056. The TAILMUX_API
+    /// environment variable wins and skips onboarding (the UI tests).
+    static let addressKey = "daemonAddress"
+    static var savedAddress: String {
+        UserDefaults.standard.string(forKey: addressKey) ?? "http://127.0.0.1:1056"
+    }
+
+    init() {
+        let env = ProcessInfo.processInfo.environment["TAILMUX_API"]
+        if let env, let url = Store.normalize(env) {
+            UserDefaults.standard.set(url.absoluteString, forKey: Store.addressKey)
+            UserDefaults.standard.set(RunMode.mac.rawValue, forKey: "mode")
+            UserDefaults.standard.set(true, forKey: "onboarded")
+        }
+        let m = UserDefaults.standard.string(forKey: "mode").flatMap(RunMode.init(rawValue:))
+        mode = m
+        onboarded = UserDefaults.standard.bool(forKey: "onboarded")
+        api = API(base: Store.baseURL(for: m))
+    }
+
+    static func baseURL(for mode: RunMode?) -> URL {
+        mode == .phone ? Shared.apiURL : (normalize(savedAddress) ?? URL(string: "http://127.0.0.1:1056")!)
+    }
+
+    /// Accepts "100.64.0.1", "100.64.0.1:1056" or a full URL.
+    static func normalize(_ s: String) -> URL? {
+        var a = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if a.isEmpty { return nil }
+        if !a.contains("://") { a = "http://" + a }
+        guard var c = URLComponents(string: a), c.host?.isEmpty == false else { return nil }
+        if c.port == nil { c.port = 1056 }
+        c.path = ""
+        return c.url
+    }
+
+    var address: String { api.base.absoluteString }
+
+    func setMode(_ m: RunMode) {
+        mode = m
+        UserDefaults.standard.set(m.rawValue, forKey: "mode")
+        repoint(Store.baseURL(for: m))
+    }
+
+    /// Points the app at a Mac's tailmux.
+    func setAddress(_ s: String) -> Bool {
+        guard let url = Store.normalize(s) else { return false }
+        UserDefaults.standard.set(url.absoluteString, forKey: Store.addressKey)
+        if mode == .mac { repoint(url) }
+        return true
+    }
+
+    private func repoint(_ url: URL) {
+        api = API(base: url)
+        status = nil
+        stats = [:]
+        peers = []
+        exitNodes = []
+        offline = nil
+        Task { await refresh(); await refreshSlow() }
+    }
+
+    /// Back to a fresh install's state (onboarding, no mode).
+    func forget() {
+        for k in ["mode", "onboarded", Store.addressKey] { UserDefaults.standard.removeObject(forKey: k) }
+        mode = nil
+        onboarded = false
+        repoint(Store.baseURL(for: nil))
+    }
+
+    func start() {
+        guard poller == nil else { return }
+        poller = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refresh()
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    func stop() {
+        poller?.cancel()
+        poller = nil
+    }
+
+    func refresh() async {
+        do {
+            async let st = api.get("status", as: StatusResponse.self)
+            async let sx = api.get("stats", as: StatsResponse.self)
+            let (s, x) = try await (st, sx)
+            status = s
+            stats = Dictionary(uniqueKeysWithValues: x.tailnets.map { ($0.name, $0) })
+            offline = nil
+        } catch {
+            offline = error.localizedDescription
+        }
+        // Peers and exit nodes change slowly and can be long lists.
+        if offline == nil && ticks % 5 == 0 { await refreshSlow() }
+        ticks += 1
+    }
+
+    func refreshSlow() async {
+        if let p = try? await api.get("peers", as: [PeerInfo].self) { peers = p }
+        if let e = try? await api.get("exit-nodes", as: ExitNodesResponse.self) { exitNodes = e.nodes ?? [] }
+    }
+
+    var tailnets: [TailnetStatus] { status?.tailnets ?? [] }
+    var runningCount: Int { tailnets.filter(\.running).count }
+    var exitNode: ExitStatus? { status?.exitNode }
+
+    func series(_ name: String) -> [Double] {
+        guard let s = stats[name] else { return [] }
+        return zip(s.rx ?? [], s.tx ?? []).map { $0 + $1 }
+    }
+
+    func rate(_ name: String) -> Double {
+        guard let s = stats[name] else { return 0 }
+        return (s.rx?.last ?? 0) + (s.tx?.last ?? 0)
+    }
+
+    // MARK: actions
+
+    func setEnabled(_ name: String, _ on: Bool) {
+        pending.insert(name)
+        // Show the switch flip right away; the next poll confirms it.
+        if let i = status?.tailnets.firstIndex(where: { $0.name == name }) {
+            status?.tailnets[i].enabled = on
+        }
+        Task {
+            do { try await api.setEnabled(name, on) } catch { actionError = error.localizedDescription }
+            pending.remove(name)
+            await refresh()
+            await refreshSlow()
+        }
+    }
+
+    func setExitNode(_ node: ExitNodeInfo?) {
+        for i in exitNodes.indices { exitNodes[i].selected = exitNodes[i].key == node?.key }
+        Task {
+            do { try await api.setExitNode(tailnet: node?.tailnet, node: node?.spec) } catch { actionError = error.localizedDescription }
+            await refresh()
+            await refreshSlow()
+        }
+    }
+
+    /// Signs this device out of a tailnet; the daemon starts a new login.
+    /// Adds a tailnet to the running tailmux. The reply carries its
+    /// login URL when it needs one.
+    func addTailnet(_ d: TailnetDraft) async -> Result<TailnetStatus, Error> {
+        do {
+            let data = try await api.send("POST", "tailnets", json: d.json)
+            let t = try api.decode(data, as: TailnetStatus.self)
+            await refresh()
+            return .success(t)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    func removeTailnet(_ name: String) async {
+        do { try await api.send("DELETE", "tailnets/\(name)") } catch { actionError = error.localizedDescription }
+        await refresh()
+        await refreshSlow()
+    }
+
+    func logout(_ name: String) async -> URL? {
+        do {
+            let data = try await api.send("POST", "tailnets/\(name)/logout")
+            await refresh()
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            return (obj?["auth_url"] as? String).flatMap(URL.init(string:))
+        } catch {
+            actionError = error.localizedDescription
+            return nil
+        }
+    }
+
+    func resolve(_ host: String) async -> ResolveResponse {
+        var c = URLComponents(url: api.base.appendingPathComponent("resolve"), resolvingAgainstBaseURL: false)!
+        c.queryItems = [URLQueryItem(name: "host", value: host)]
+        do {
+            let (data, resp) = try await URLSession.shared.data(from: c.url!)
+            if let h = resp as? HTTPURLResponse, h.statusCode != 200 {
+                return ResolveResponse(error: String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            let d = JSONDecoder()
+            d.keyDecodingStrategy = .convertFromSnakeCase
+            return try d.decode(ResolveResponse.self, from: data)
+        } catch {
+            return ResolveResponse(error: error.localizedDescription)
+        }
+    }
+
+    /// Fetches a URL through the daemon's HTTP proxy (same port as the
+    /// API), so the request leaves through whichever tailnet owns it.
+    func fetch(_ raw: String) async -> FetchResult {
+        var s = raw.trimmingCharacters(in: .whitespaces)
+        if !s.contains("://") { s = "http://" + s }
+        guard let url = URL(string: s), let host = api.base.host else {
+            return FetchResult(url: raw, body: "", millis: 0, error: "Not a URL")
+        }
+        let port = api.base.port ?? 1056
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 10
+        cfg.connectionProxyDictionary = [
+            "HTTPEnable": 1, "HTTPProxy": host, "HTTPPort": port,
+            "HTTPSEnable": 1, "HTTPSProxy": host, "HTTPSPort": port,
+        ]
+        let session = URLSession(configuration: cfg)
+        defer { session.finishTasksAndInvalidate() }
+        let start = Date()
+        do {
+            let (data, resp) = try await session.data(from: url)
+            let ms = Int(Date().timeIntervalSince(start) * 1000)
+            let code = (resp as? HTTPURLResponse)?.statusCode
+            let body = String(decoding: data.prefix(4096), as: UTF8.self)
+            // tailmux answers 502 with the dial error when no tailnet can reach it.
+            let err = (code ?? 200) >= 400 ? body.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            return FetchResult(url: url.absoluteString, status: code, body: body, millis: ms, error: err)
+        } catch {
+            return FetchResult(url: url.absoluteString, body: "", millis: Int(Date().timeIntervalSince(start) * 1000), error: error.localizedDescription)
+        }
+    }
+}
+
+func formatRate(_ bps: Double) -> String {
+    let units = ["B", "KB", "MB", "GB"]
+    var v = bps
+    var i = 0
+    while v >= 1000 && i < units.count - 1 {
+        v /= 1000
+        i += 1
+    }
+    if i == 0 { return "\(Int(v)) B/s" }
+    return String(format: v < 10 ? "%.1f %@/s" : "%.0f %@/s", v, units[i])
+}

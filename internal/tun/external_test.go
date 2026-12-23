@@ -1,0 +1,89 @@
+package tun
+
+import (
+	"context"
+	"io"
+	"net"
+	"net/http"
+	"net/netip"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/tailscale/wireguard-go/tun/tuntest"
+	"golang.org/x/net/dns/dnsmessage"
+	"gvisor.dev/gvisor/pkg/tcpip"
+	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
+)
+
+// TestStartOn runs tailmux on a device it doesn't configure, the way the
+// iOS packet tunnel does: routes and DNS arrive as Settings, and names
+// and traffic work through the device.
+func TestStartOn(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spins up three tailnets")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	m, cfg, _ := startMux(t, ctx)
+
+	got := make(chan Settings, 16)
+	ct := tuntest.NewChannelTUN()
+	sys, err := StartOn(ctx, m, cfg, ct.TUN(), func(s Settings) { got <- s })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sys.Close()
+
+	fake := sys.FakeIPs()
+	var s Settings
+	for s.DNS != fake.DNS() || len(s.Domains) == 0 {
+		select {
+		case s = <-got:
+		case <-ctx.Done():
+			t.Fatalf("no settings with DNS; last %+v", s)
+		}
+	}
+	if s.FakeRange != fake.Prefix() || s.Gateway != fake.Gateway() || s.MTU != cfg.TUN.MTU {
+		t.Errorf("addressing: %+v", s)
+	}
+	if !slices.Contains(s.Routes, fake.Prefix()) {
+		t.Errorf("routes %v lack the fake range", s.Routes)
+	}
+	if !slices.ContainsFunc(s.Routes, func(p netip.Prefix) bool {
+		return p.Bits() == 32 && p.Addr().Is4() && !fake.Prefix().Contains(p.Addr())
+	}) {
+		t.Errorf("routes %v lack the devices' own addresses", s.Routes)
+	}
+	for _, tn := range []string{"alpha", "bravo", "charlie"} {
+		if !slices.Contains(s.Domains, tn) {
+			t.Errorf("domains %v lack %q", s.Domains, tn)
+		}
+	}
+
+	os := osStack(t, ctx, ct)
+	c, err := gonet.DialUDP(os, nil, &tcpip.FullAddress{Addr: tcpip.AddrFrom4(s.DNS.As4()), Port: 53}, ipv4.ProtocolNumber)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ip, rc := dnsQuery(t, c, "web.bravo.")
+	c.Close()
+	if rc != dnsmessage.RCodeSuccess || !s.FakeRange.Contains(ip) {
+		t.Fatalf("web.bravo: %v %v", ip, rc)
+	}
+	hc := &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return gonet.DialContextTCP(ctx, os, full(ip, 80), ipv4.ProtocolNumber)
+		},
+	}}
+	resp, err := hc.Get("http://web.bravo/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if string(body) != "bravo web" {
+		t.Errorf("web.bravo: %q", body)
+	}
+}
