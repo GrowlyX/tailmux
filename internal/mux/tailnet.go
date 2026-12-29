@@ -304,7 +304,7 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 	if snap.Running && !t.cfg.PeerOnly {
 		if dc, err := t.lc.DNSConfig(ctx); err == nil && dc != nil {
 			dnsOK = true
-			snap.OverrideDNS = len(dc.Resolvers) > 0
+			snap.OverrideDNS = len(dc.Resolvers) > 0 && !t.cfg.NoDNSOverride
 			for _, r := range dc.Resolvers {
 				if ap, ok := r.IPPort(); ok {
 					splitRes[globalResolvers] = append(splitRes[globalResolvers], ap)
