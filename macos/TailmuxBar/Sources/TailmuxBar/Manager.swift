@@ -51,7 +51,6 @@ final class Manager: ObservableObject {
     // Settings form.
     @Published var hostname = ""
     @Published var tun = false
-    @Published var autoUpdate = true
     @Published var loginItem = SMAppService.mainApp.status == .enabled
 
     let store: Store
@@ -95,7 +94,6 @@ final class Manager: ObservableObject {
     private func fillForm(from c: ConfigView) {
         hostname = c.config.hostname ?? ""
         tun = c.config.tun?.enabled ?? false
-        autoUpdate = c.config.updates?.auto ?? true
     }
 
     var filteredPeers: [PeerInfo] {
@@ -168,7 +166,7 @@ final class Manager: ObservableObject {
     func saveSettings() {
         run("Saved. Restart the service to apply.") {
             try await self.api.send("PUT", "settings", json: [
-                "tun": self.tun, "auto_update": self.autoUpdate, "hostname": self.hostname,
+                "tun": self.tun, "hostname": self.hostname,
             ])
             self.restartPending = true
         }
@@ -184,12 +182,6 @@ final class Manager: ObservableObject {
     func repair() {
         run("Routes and DNS re-applied, DNS cache flushed.") {
             try await self.api.send("POST", "repair")
-        }
-    }
-
-    func checkForUpdates() {
-        run("Checking for updates…") {
-            try await self.api.send("POST", "update")
         }
     }
 

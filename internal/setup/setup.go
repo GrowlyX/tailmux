@@ -260,7 +260,7 @@ func (m *model) save() {
 	m.dirty = false
 	m.note = "Saved " + m.path + ". Press l to log in."
 	if m.daemon != nil {
-		m.note = "Saved. Restart the daemon to pick it up (brew services restart tailmux)."
+		m.note = "Saved. Restart the daemon to pick it up."
 	}
 }
 
@@ -768,9 +768,9 @@ func (m *model) loginView() string {
 
 func startHint(tun bool) string {
 	if tun {
-		return "sudo brew services start tailmux  (or: sudo tailmux up)"
+		return "sudo tailmux service install  (or: sudo tailmux up)"
 	}
-	return "brew services start tailmux  (or: tailmux up)"
+	return "tailmux up"
 }
 
 func openBrowser(url string) {

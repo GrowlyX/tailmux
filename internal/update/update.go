@@ -101,6 +101,7 @@ type Method string
 const (
 	MethodBrew   Method = "homebrew"
 	MethodBinary Method = "binary"
+	MethodApp    Method = "app" // inside tailmux.app, which updates itself as a whole
 	MethodNone   Method = "unsupported"
 )
 
@@ -111,6 +112,9 @@ func Detect(exe string) (m Method, brew string) {
 		if _, err := os.Stat(brew); err == nil {
 			return MethodBrew, brew
 		}
+	}
+	if strings.Contains(exe, ".app/Contents/MacOS/") {
+		return MethodApp, ""
 	}
 	if strings.Contains(exe, "go-build") || strings.HasPrefix(filepath.Base(exe), "__debug") {
 		return MethodNone, "" // go run / debugger
@@ -129,6 +133,8 @@ func Install(ctx context.Context, rel *Release, exe string, logf func(string, ..
 		return runBrew(ctx, brew, "upgrade", Formula)
 	case MethodBinary:
 		return installBinary(ctx, rel, exe, logf)
+	case MethodApp:
+		return errors.New("tailmux.app updates tailmux: open its settings and choose Check now")
 	default:
 		return errors.New("this copy can't update itself (a dev build, or installed by a package manager: update it there)")
 	}

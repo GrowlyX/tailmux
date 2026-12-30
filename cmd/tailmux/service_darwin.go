@@ -1,0 +1,156 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+const (
+	darwinLabel   = "com.github.growlyx.tailmux"
+	darwinLog     = "/Library/Logs/tailmux.log"
+	brewPrefix    = "/opt/homebrew"
+	defaultPrefix = "/usr/local"
+
+	// The formula used to put the menu bar app here.
+	formulaApp = "/Applications/TailmuxBar.app"
+)
+
+// Homebrew's names for the daemon that `sudo brew services` starts.
+var brewLabels = []string{"sh.brew.tailmux", "homebrew.mxcl.tailmux"}
+
+func daemonPlist(label string) string {
+	return filepath.Join("/Library/LaunchDaemons", label+".plist")
+}
+
+func configIn(prefix string) string { return filepath.Join(prefix, "etc/tailmux/config.json") }
+
+// systemPrefix is Homebrew's prefix when a formula install left its config
+// there, so its tailnets and logins carry over.
+func systemPrefix() string {
+	if _, err := os.Stat(configIn(brewPrefix)); err == nil {
+		return brewPrefix
+	}
+	return defaultPrefix
+}
+
+func systemConfigPath() string { return configIn(systemPrefix()) }
+
+func systemStateDir() string { return filepath.Join(systemPrefix(), "var/lib/tailmux") }
+
+func privileged() bool { return os.Geteuid() == 0 }
+
+func launchDaemon(bin, config, stateDir string) string {
+	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>%s</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>%s</string>
+		<string>up</string>
+		<string>-config</string>
+		<string>%s</string>
+		<string>-state-dir</string>
+		<string>%s</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>%[5]s</string>
+	<key>StandardErrorPath</key>
+	<string>%[5]s</string>
+</dict>
+</plist>
+`, darwinLabel, bin, config, stateDir, darwinLog)
+}
+
+func serviceInstall() error {
+	if !privileged() {
+		return fmt.Errorf("run as root: sudo tailmux service install")
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if bin, err = filepath.EvalSymlinks(bin); err != nil {
+		return err
+	}
+	if !strings.HasPrefix(bin, appPath+"/") {
+		return fmt.Errorf("only %s can install the service (this is %s); for the Homebrew formula use `sudo brew services start tailmux`", appPath, bin)
+	}
+	// launchd can refuse a quarantined binary even after the user has
+	// allowed the app itself in System Settings.
+	if out, err := exec.Command("/usr/bin/xattr", "-dr", "com.apple.quarantine", appPath).CombinedOutput(); err != nil {
+		return fmt.Errorf("unquarantine %s: %v: %s", appPath, err, out)
+	}
+	config, stateDir := systemConfigPath(), systemStateDir()
+	if err := seedSystemConfig(config, ""); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return err
+	}
+	for _, label := range append(brewLabels, darwinLabel) {
+		if err := removeDaemon(label); err != nil {
+			return err
+		}
+	}
+	exec.Command("/usr/bin/pkill", "-f", formulaApp+"/Contents/MacOS/").Run()
+	if err := os.RemoveAll(formulaApp); err != nil {
+		return err
+	}
+	plist := daemonPlist(darwinLabel)
+	if err := os.WriteFile(plist, []byte(launchDaemon(bin, config, stateDir)), 0o644); err != nil {
+		return err
+	}
+	if out, err := exec.Command("launchctl", "bootstrap", "system", plist).CombinedOutput(); err != nil {
+		return fmt.Errorf("launchctl bootstrap: %v: %s", err, out)
+	}
+	fmt.Printf("tailmux is running as a service (config %s)\n", config)
+	return nil
+}
+
+func daemonLoaded(label string) bool {
+	return exec.Command("launchctl", "print", "system/"+label).Run() == nil
+}
+
+func removeDaemon(label string) error {
+	if daemonLoaded(label) {
+		if out, err := exec.Command("launchctl", "bootout", "--wait", "system/"+label).CombinedOutput(); err != nil {
+			return fmt.Errorf("launchctl bootout %s: %v: %s", label, err, out)
+		}
+	}
+	if err := os.Remove(daemonPlist(label)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+func serviceUninstall() error {
+	if !privileged() {
+		return fmt.Errorf("run as root: sudo tailmux service uninstall")
+	}
+	if err := removeDaemon(darwinLabel); err != nil {
+		return err
+	}
+	fmt.Printf("service removed; %s and %s are kept\n", systemConfigPath(), systemStateDir())
+	return nil
+}
+
+func serviceStatus() error {
+	if daemonLoaded(darwinLabel) {
+		fmt.Println("installed, running")
+	} else {
+		fmt.Println("not installed")
+	}
+	return nil
+}
+
+func replaceFile(tmp, dst string) error { return os.Rename(tmp, dst) }

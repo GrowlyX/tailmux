@@ -58,7 +58,7 @@ usage:
   tailmux cli [-profile tailnet|'*'] <tailscale args>
                                run any tailscale command against one
                                tailnet, or each in turn
-  tailmux service install      run tailmux as a system service (Linux, Windows; needs root/admin)
+  tailmux service install      run tailmux as a system service (needs root/admin)
   tailmux service uninstall|status
   tailmux repair               re-apply routes and DNS, flush the DNS cache
   tailmux update [-check]      install the latest release (or just check)
@@ -106,7 +106,6 @@ func main() {
 		fmt.Println("tailmux", version)
 		return
 	case "setup":
-		linkApp()
 		if err := setup.Run(*cfgPath); err != nil {
 			log.Fatal(err)
 		}
@@ -178,38 +177,13 @@ func main() {
 	}
 }
 
-// linkApp puts the menu bar app in /Applications (macOS, Homebrew) and
-// says so the first time.
-func linkApp() {
-	path, wrote, err := syncApplicationsApp(true)
-	switch {
-	case err != nil:
-		fmt.Fprintf(os.Stderr, "couldn't put %s in /Applications: %v\n", appName, err)
-	case wrote:
-		fmt.Printf("put the menu bar app in %s (open it from Spotlight or Launchpad)\n", path)
-	}
-}
+const appPath = "/Applications/tailmux.app"
 
-// openBar launches TailmuxBar.app: the copy in /Applications, which it
-// creates or refreshes, else the one installed next to this binary
-// (Homebrew puts it in the formula prefix).
 func openBar() error {
-	if path, _, err := syncApplicationsApp(true); err == nil && path != "" {
-		return exec.Command("open", path).Run()
+	if _, err := os.Stat(appPath); err != nil {
+		return fmt.Errorf("%s not found; install it with `brew install --cask growlyx/tap/tailmux-app`", appPath)
 	}
-	var cands []string
-	if exe, err := os.Executable(); err == nil {
-		if exe, err = filepath.EvalSymlinks(exe); err == nil {
-			cands = append(cands, filepath.Join(filepath.Dir(exe), "..", "TailmuxBar.app"))
-		}
-	}
-	cands = append(cands, "/Applications/TailmuxBar.app")
-	for _, c := range cands {
-		if _, err := os.Stat(c); err == nil {
-			return exec.Command("open", c).Run()
-		}
-	}
-	return fmt.Errorf("TailmuxBar.app not found (looked in %s); build it with macos/build-app.sh", strings.Join(cands, ", "))
+	return exec.Command("open", appPath).Run()
 }
 
 // configPath picks $TAILMUX_CONFIG, then the path baked in at build time
@@ -264,15 +238,6 @@ func up(ctx context.Context, cfg *mux.Config, cfgPath string, verbose bool) erro
 	}
 
 	log.SetOutput(io.MultiWriter(os.Stderr, mux.Logs))
-	// After an upgrade, bring the /Applications copy of the menu bar app
-	// along. In the background: it can wait on a lock any user can hold.
-	go func() {
-		if path, wrote, err := syncApplicationsApp(false); err != nil {
-			log.Printf("menu bar app: %v", err)
-		} else if wrote {
-			log.Printf("menu bar app: updated %s", path)
-		}
-	}()
 	m := mux.New(cfg, mux.Options{Verbose: verbose})
 	m.ConfigPath = cfgPath
 	defer m.Close()
@@ -315,12 +280,14 @@ func up(ctx context.Context, cfg *mux.Config, cfgPath string, verbose bool) erro
 	// binary we were started as changes, shut down cleanly and re-exec.
 	restart := make(chan struct{})
 	invoked := update.InvokedPath()
+	method := update.MethodNone
 	if exe, err := filepath.EvalSymlinks(invoked); err == nil {
+		method, _ = update.Detect(exe)
 		if err := update.CleanupOldKegs(exe, func(f string, a ...any) { log.Printf("update: "+f, a...) }); err != nil {
 			log.Printf("update: %v", err)
 		}
 	}
-	if cfg.Updates.CheckEnabled() {
+	if cfg.Updates.CheckEnabled() && method != update.MethodApp {
 		um := update.NewManager(version, cfg.Updates.AutoEnabled() && selfUpdate != "off")
 		m.UpdateStatus = func() any { return um.Status() }
 		m.TriggerUpdate = func() error {
