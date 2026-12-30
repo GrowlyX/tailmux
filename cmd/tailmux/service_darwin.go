@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -66,12 +67,8 @@ func owner(path string) (int, error) {
 
 // shareConfig lets the user's CLI read a root-owned config, which is
 // private to its owner. The daemon keeps that owner when it saves.
-func shareConfig(config string) error {
-	if uid, err := owner(config); err != nil || uid != 0 {
-		return err
-	}
-	uid, err := serviceUser()
-	if err != nil {
+func shareConfig(config string, uid int) error {
+	if current, err := owner(config); err != nil || current != 0 {
 		return err
 	}
 	return os.Chown(config, uid, -1)
@@ -126,10 +123,18 @@ func serviceInstall() error {
 		return fmt.Errorf("unquarantine %s: %v: %s", appPath, err, out)
 	}
 	config, stateDir := systemConfigPath(), systemStateDir()
-	if err := seedSystemConfig(config, ""); err != nil {
+	uid, err := serviceUser()
+	if err != nil {
 		return err
 	}
-	if err := shareConfig(config); err != nil {
+	u, err := user.LookupId(strconv.Itoa(uid))
+	if err != nil {
+		return err
+	}
+	if err := seedSystemConfig(config, filepath.Join(u.HomeDir, ".config", "tailmux", "config.json")); err != nil {
+		return err
+	}
+	if err := shareConfig(config, uid); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
