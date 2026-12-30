@@ -26,6 +26,7 @@ func TestSeedSystemConfigKeepsTheUsersLogins(t *testing.T) {
 	write(filepath.Join(home, ".local", "share", "tailmux", "work", "tailscaled.state"), "user")
 	write(filepath.Join(home, ".local", "share", "tailmux", "home", "tailscaled.state"), "user")
 	write(filepath.Join(stateDir, "home", "tailscaled.state"), "service")
+	write(filepath.Join(stateDir, "work.new", "tailscaled.state"), "left by a failed install")
 
 	if err := seedSystemConfig(config, stateDir, home); err != nil {
 		t.Fatal(err)

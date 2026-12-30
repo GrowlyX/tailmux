@@ -69,7 +69,14 @@ func copyLogins(c *mux.Config, home, stateDir string) error {
 		if _, err := os.Stat(dst); err == nil {
 			continue
 		}
-		if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
+		tmp := dst + ".new"
+		if err := os.RemoveAll(tmp); err != nil {
+			return err
+		}
+		if err := os.CopyFS(tmp, os.DirFS(src)); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp, dst); err != nil {
 			return err
 		}
 	}
