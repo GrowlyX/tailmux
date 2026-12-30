@@ -39,11 +39,21 @@ jobs:
   macos-app:
     needs: binaries
     runs-on: macos-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # Installed apps read the feed of the latest release, so this one needs
+      # the previous feed until the new DMG is ready, or if this job fails.
+      - name: carry over the previous update feed
+        run: |
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' | grep -vxF "$GITHUB_REF_NAME" | head -1)
+          if gh release download "$previous" --pattern appcast.xml --dir "$RUNNER_TEMP"; then
+            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/appcast.xml" --clobber
+          fi
       - uses: apple-actions/import-codesign-certs@v7
         with:
           p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
@@ -81,8 +91,6 @@ jobs:
             release
           grep -q sparkle:edSignature release/appcast.xml
       - name: attach to the release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "$GITHUB_REF_NAME" "$dmg" release/appcast.xml --clobber
 
   # The Windows and Linux desktop app (.deb, .rpm and AppImage on Linux),
