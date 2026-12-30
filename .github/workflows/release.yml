@@ -34,18 +34,56 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  menubar-app:
+  # tailmux.app, signed and notarized, in a DMG, with the feed that Sparkle
+  # reads for updates. docs/development.md lists the secrets.
+  macos-app:
     needs: binaries
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-      - name: build and attach TailmuxBar.app
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: apple-actions/import-codesign-certs@v7
+        with:
+          p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
+          p12-password: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      - name: build and sign
+        env:
+          CODESIGN_IDENTITY: Developer ID Application
+          SPARKLE_FEED_URL: https://github.com/${{ github.repository }}/releases/latest/download/appcast.xml
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+        run: |
+          dmg="release/tailmux_${GITHUB_REF_NAME#v}_universal.dmg"
+          mkdir release
+          macos/build-app.sh "$PWD/dist" "$GITHUB_REF_NAME"
+          macos/build-dmg.sh dist/tailmux.app "$dmg"
+          codesign --sign "$CODESIGN_IDENTITY" --timestamp "$dmg"
+          echo "dmg=$dmg" >> "$GITHUB_ENV"
+      - name: notarize
+        env:
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          install -m 600 /dev/null "$RUNNER_TEMP/api-key.p8"
+          printf '%s\n' "$APPLE_API_KEY" > "$RUNNER_TEMP/api-key.p8"
+          xcrun notarytool submit "$dmg" --wait --timeout 30m \
+            --key "$RUNNER_TEMP/api-key.p8" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER_ID"
+          xcrun stapler staple "$dmg"
+      - name: sign the update feed
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          printf '%s' "$SPARKLE_PRIVATE_KEY" | macos/TailmuxBar/.build/artifacts/sparkle/Sparkle/bin/generate_appcast \
+            --ed-key-file - \
+            --download-url-prefix "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME/" \
+            release
+          grep -q sparkle:edSignature release/appcast.xml
+      - name: attach to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          macos/build-app.sh "$PWD/dist" "$GITHUB_REF_NAME"
-          ditto -c -k --keepParent dist/TailmuxBar.app "TailmuxBar_${GITHUB_REF_NAME#v}_macos.zip"
-          gh release upload "$GITHUB_REF_NAME" "TailmuxBar_${GITHUB_REF_NAME#v}_macos.zip" --clobber
+        run: gh release upload "$GITHUB_REF_NAME" "$dmg" release/appcast.xml --clobber
 
   # The Windows and Linux desktop app (.deb, .rpm and AppImage on Linux),
   # with the service bundled inside (and wintun.dll on Windows), attached
