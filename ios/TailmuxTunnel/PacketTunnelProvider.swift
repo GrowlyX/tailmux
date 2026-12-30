@@ -16,6 +16,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
         guard PhoneConfig.exists else {
             throw tunnelError("Add a tailnet in the tailmux app first.")
         }
+        try PhoneConfig.migrate()
         // The utun only exists once settings are set. Start with just the
         // fake range; tailmux sends the full set as it learns routes.
         try await setTunnelNetworkSettings(Self.initialSettings())
@@ -119,6 +120,10 @@ final class PacketTunnelProvider: NEPacketTunnelProvider {
     static func mask(_ bits: Int) -> String {
         let m: UInt32 = bits == 0 ? 0 : ~UInt32(0) << (32 - UInt32(bits))
         return [24, 16, 8, 0].map { String((m >> UInt32($0)) & 0xff) }.joined(separator: ".")
+    }
+
+    override func handleAppMessage(_ messageData: Data) async -> Data? {
+        await PrivateAPI.handle(messageData)
     }
 
     private func tunnelError(_ msg: String) -> NSError {

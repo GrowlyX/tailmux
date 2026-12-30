@@ -21,6 +21,18 @@ struct SettingsView: View {
             if store.mode == .phone {
                 vpnSection
                 tailnetsSection
+                Section("Diagnostics") {
+                    LabeledContent("Connection", value: phone.where_)
+                    LabeledContent("Connected tailnets", value: "\(store.runningCount) of \(store.tailnets.count)")
+                    if let tun = store.status?.tun {
+                        LabeledContent("Interface", value: tun.interface)
+                        LabeledContent("Mapped addresses", value: tun.fakeRange)
+                    }
+                    if let error = phone.inAppError ?? store.offline {
+                        Text(error).foregroundStyle(.secondary)
+                    }
+                    Button("Refresh status") { Task { await store.refresh() } }
+                }
             } else {
                 macSection
             }
@@ -85,7 +97,17 @@ struct SettingsView: View {
             ForEach(store.tailnets) { t in
                 HStack {
                     Circle().fill(store.color(for: t.name)).frame(width: 8, height: 8)
-                    Text(t.name)
+                    VStack(alignment: .leading) {
+                        Text(t.name)
+                        let policy = PhoneConfig.record(t.name)
+                        if !policy.isEmpty {
+                            Text([policy["shields_up"] as? Bool == true ? "Shields Up" : "Shields off",
+                                  policy["peer_only"] as? Bool == true ? "Peers only" : "Subnet routes allowed"]
+                                .joined(separator: " • "))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if t.needsSignature { Text("Waiting for Tailnet Lock signature").font(.caption) }
+                    }
                 }
             }
             .onDelete { idx in
@@ -102,7 +124,7 @@ struct SettingsView: View {
         } header: {
             Text("Tailnets")
         } footer: {
-            Text("Swipe to remove one. Removing signs this iPhone out of it.")
+            Text("Policies shown here are saved settings. Swipe to remove a tailnet and sign out.")
         }
     }
 

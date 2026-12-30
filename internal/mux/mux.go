@@ -66,8 +66,11 @@ type cacheEntry struct {
 }
 
 type Options struct {
-	Verbose  bool
-	MemStore bool
+	// ResolveAuthKey expands an opaque credential reference only in the
+	// runtime copy, leaving the saved configuration untouched.
+	ResolveAuthKey func(string) string
+	Verbose        bool
+	MemStore       bool
 }
 
 func New(cfg *Config, o Options) *Mux {
@@ -75,6 +78,9 @@ func New(cfg *Config, o Options) *Mux {
 	m.direct.Timeout = 15 * time.Second
 	opts := tailnetOpts{stateDir: cfg.StateDir, verbose: o.Verbose, memStore: o.MemStore, pins: cfg.pins()}
 	for i, tc := range cfg.Tailnets {
+		if o.ResolveAuthKey != nil {
+			tc.AuthKey = o.ResolveAuthKey(tc.AuthKey)
+		}
 		t := newTailnet(tc, i, opts, m.rebuild)
 		if e := cfg.ExitNode; e != nil && e.Tailnet == tc.Name {
 			t.exitWant = e.Node

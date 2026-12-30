@@ -41,9 +41,9 @@ targets:
         UISupportedInterfaceOrientations~ipad:
           [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         NSLocalNetworkUsageDescription: tailmux connects to the tailmux daemon on your network.
-        # Tailnet devices and the daemon's API are plain HTTP on private addresses.
+        # Allow the simulator lab to contact a local daemon.
         NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: true
+          NSAllowsLocalNetworking: true
     entitlements:
       path: Tailmux/Tailmux.entitlements
       properties:
