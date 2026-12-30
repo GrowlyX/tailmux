@@ -104,7 +104,7 @@ sudo tailmux service install     # systemd unit, TUN mode, config in /etc/tailmu
 tailmux service status
 ```
 
-`service install` uses the tailnets from your own `tailmux setup`, if you ran it first.
+`service install` uses the tailnets and logins from your own `tailmux setup`, if you ran it first.
 
 What tailmux needs at runtime: `ip` (iproute2) and root for TUN mode, and
 systemd for `service install` (or see [without systemd](#without-systemd)).

@@ -8,22 +8,28 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/GrowlyX/tailmux/internal/mux"
 )
 
 // seedSystemConfig makes sure the service has a config: the invoking
 // user's if they have one (so tailnets set up in `tailmux setup` carry
-// over), else a starter with TUN mode on.
-func seedSystemConfig(path string, userConfig string) error {
+// over, with their logins), else a starter with TUN mode on.
+func seedSystemConfig(path, stateDir, home string) error {
 	if _, err := os.Stat(path); err == nil {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if userConfig != "" {
+	if home != "" {
+		userConfig := filepath.Join(home, ".config", "tailmux", "config.json")
 		if c, err := mux.ReadConfig(userConfig); err == nil && len(c.Tailnets) > 0 {
+			c.PinStates()
+			if err := copyLogins(c, home, stateDir); err != nil {
+				return fmt.Errorf("copy logins: %w", err)
+			}
 			c.StateDir = "" // the service keeps its own
 			c.TUN.Enabled = true
 			fmt.Printf("using the tailnets from %s\n", userConfig)
@@ -37,6 +43,37 @@ func seedSystemConfig(path string, userConfig string) error {
 	c.TUN.Enabled = true
 	fmt.Printf("wrote a starter config to %s; add your tailnets with `tailmux setup -config %s`\n", path, path)
 	return c.Save(path)
+}
+
+// copyLogins copies the state of each tailnet in the user's config c. It
+// keeps state that the service already has.
+func copyLogins(c *mux.Config, home, stateDir string) error {
+	from := c.StateDir
+	if from == "" {
+		from = filepath.Join("~", ".local", "share", "tailmux")
+	}
+	if rest, ok := strings.CutPrefix(filepath.ToSlash(from), "~/"); ok {
+		from = filepath.Join(home, rest)
+	}
+	if err := os.MkdirAll(stateDir, 0o700); err != nil {
+		return err
+	}
+	for _, t := range c.Tailnets {
+		if !filepath.IsLocal(t.State) {
+			return fmt.Errorf("tailnet %q: state %q must be a single directory name", t.Name, t.State)
+		}
+		src, dst := filepath.Join(from, t.State), filepath.Join(stateDir, t.State)
+		if _, err := os.Stat(src); os.IsNotExist(err) {
+			continue
+		}
+		if _, err := os.Stat(dst); err == nil {
+			continue
+		}
+		if err := os.CopyFS(dst, os.DirFS(src)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // installBinary copies the running executable to dst (unless it already

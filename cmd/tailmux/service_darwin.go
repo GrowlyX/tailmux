@@ -131,7 +131,7 @@ func serviceInstall() error {
 	if err != nil {
 		return err
 	}
-	if err := seedSystemConfig(config, filepath.Join(u.HomeDir, ".config", "tailmux", "config.json")); err != nil {
+	if err := seedSystemConfig(config, stateDir, u.HomeDir); err != nil {
 		return err
 	}
 	if err := shareConfig(config, uid); err != nil {
