@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 /// Installs the daemon inside this app as a root LaunchDaemon.

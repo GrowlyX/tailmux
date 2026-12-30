@@ -1,3 +1,4 @@
+import Combine
 import Sparkle
 
 /// Replaces the whole app, daemon included, with new releases. The daemon

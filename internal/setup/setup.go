@@ -23,6 +23,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/GrowlyX/tailmux/internal/mux"
+	"github.com/GrowlyX/tailmux/internal/update"
 )
 
 // Run opens the setup UI on the config at path (created if missing).
@@ -758,7 +759,7 @@ func (m *model) loginView() string {
 	b.WriteString("\n")
 	if n := len(l.statuses); n > 0 && done == n {
 		b.WriteString(okStyle.Render(fmt.Sprintf("  All %d tailnets connected.", n)) + " " + faint.Render("Press esc to go back.") + "\n")
-		b.WriteString(faint.Render("  Next: "+startHint(m.cfg.TUN.Enabled)) + "\n")
+		b.WriteString(faint.Render("  Next: "+startHint(installMethod(), m.cfg.TUN.Enabled)) + "\n")
 	} else {
 		b.WriteString(faint.Render("  Each login page belongs to one tailnet: sign in with the account that owns it.") + "\n")
 	}
@@ -766,7 +767,22 @@ func (m *model) loginView() string {
 	return box.Render(b.String())
 }
 
-func startHint(tun bool) string {
+func installMethod() update.Method {
+	exe, err := filepath.EvalSymlinks(update.InvokedPath())
+	if err != nil {
+		return update.MethodNone
+	}
+	method, _ := update.Detect(exe)
+	return method
+}
+
+func startHint(method update.Method, tun bool) string {
+	if method == update.MethodBrew {
+		if tun {
+			return "sudo brew services start tailmux  (or: sudo tailmux up)"
+		}
+		return "brew services start tailmux  (or: tailmux up)"
+	}
 	if tun {
 		return "sudo tailmux service install  (or: sudo tailmux up)"
 	}

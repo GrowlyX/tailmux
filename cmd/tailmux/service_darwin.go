@@ -5,7 +5,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
+	"time"
 )
 
 const (
@@ -16,6 +19,8 @@ const (
 
 	// The formula used to put the menu bar app here.
 	formulaApp = "/Applications/TailmuxBar.app"
+
+	daemonStopTimeout = 30 * time.Second
 )
 
 // Homebrew's names for the daemon that `sudo brew services` starts.
@@ -41,6 +46,36 @@ func systemConfigPath() string { return configIn(systemPrefix()) }
 func systemStateDir() string { return filepath.Join(systemPrefix(), "var/lib/tailmux") }
 
 func privileged() bool { return os.Geteuid() == 0 }
+
+// serviceUser is who installs the service: whoever ran sudo, else whoever
+// is logged in at the screen (the app asks for the password itself).
+func serviceUser() (int, error) {
+	if uid, err := strconv.Atoi(os.Getenv("SUDO_UID")); err == nil {
+		return uid, nil
+	}
+	return owner("/dev/console")
+}
+
+func owner(path string) (int, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return 0, err
+	}
+	return int(fi.Sys().(*syscall.Stat_t).Uid), nil
+}
+
+// shareConfig lets the user's CLI read a root-owned config, which is
+// private to its owner. The daemon keeps that owner when it saves.
+func shareConfig(config string) error {
+	if uid, err := owner(config); err != nil || uid != 0 {
+		return err
+	}
+	uid, err := serviceUser()
+	if err != nil {
+		return err
+	}
+	return os.Chown(config, uid, -1)
+}
 
 func launchDaemon(bin, config, stateDir string) string {
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
@@ -94,6 +129,9 @@ func serviceInstall() error {
 	if err := seedSystemConfig(config, ""); err != nil {
 		return err
 	}
+	if err := shareConfig(config); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
 	}
@@ -123,8 +161,13 @@ func daemonLoaded(label string) bool {
 
 func removeDaemon(label string) error {
 	if daemonLoaded(label) {
-		if out, err := exec.Command("launchctl", "bootout", "--wait", "system/"+label).CombinedOutput(); err != nil {
-			return fmt.Errorf("launchctl bootout %s: %v: %s", label, err, out)
+		// bootout can return, even with an error, while the daemon still
+		// stops. macOS 15 has no --wait: https://github.com/pingdotgg/t3code/issues/11995
+		out, err := exec.Command("launchctl", "bootout", "system/"+label).CombinedOutput()
+		for deadline := time.Now().Add(daemonStopTimeout); daemonLoaded(label); time.Sleep(200 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				return fmt.Errorf("launchctl bootout %s: still loaded: %v: %s", label, err, out)
+			}
 		}
 	}
 	if err := os.Remove(daemonPlist(label)); err != nil && !os.IsNotExist(err) {

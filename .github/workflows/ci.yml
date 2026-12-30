@@ -112,7 +112,7 @@ jobs:
       - name: build (macOS)
         if: runner.os == 'macOS'
         run: |
-          mkdir -p out
+          mkdir -p out /tmp/tailmux-dmg
           macos/build-app.sh "$PWD/dist" 0.0.0-ci
           macos/build-dmg.sh dist/tailmux.app out/tailmux.dmg
           hdiutil attach out/tailmux.dmg -mountpoint /tmp/tailmux-dmg
@@ -141,6 +141,12 @@ jobs:
           for n in work home lab; do grep -q "\"name\": \"$n\"" status.json || { echo "tailnet $n missing"; exit 1; }; done
           grep -q '"interface"' status.json || { echo "TUN mode is not up"; exit 1; }
           if [ "$RUNNER_OS" = Windows ]; then out/tailmux.exe service status; else out/tailmux service status; fi
+      - name: reinstalling over a running service, and the CLI without root (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          sudo out/tailmux service install
+          for _ in $(seq 1 90); do out/tailmux status && exit 0; sleep 1; done
+          exit 1
       - name: service log
         if: failure()
         run: curl -sf "http://127.0.0.1:1056/logs?n=200" | tr ',' '\n' | tail -80 || true
