@@ -1,0 +1,86 @@
+import NetworkExtension
+
+struct DemandRules: Codable {
+    enum Action: String, Codable, CaseIterable {
+        case ignore = "Do Nothing"
+        case always = "Always"
+        case only = "Only On"
+        case except = "Except On"
+        case never = "Never"
+
+        var usesNames: Bool { self == .only || self == .except }
+    }
+
+    struct Interface: Codable {
+        var action = Action.ignore
+        // nil follows new tailnets too. An explicit set never expands itself.
+        var selected: Set<String>?
+    }
+
+    var enabled = false
+    var wifi = Interface()
+    var cellular = Interface()
+    var networks = ""
+    var detect = false
+    var suffixes: [String: String] = [:]
+
+    var names: [String] {
+        networks.components(separatedBy: .newlines).filter { !$0.isEmpty }
+    }
+
+    var canDetect: Bool { wifi.action == .ignore || cellular.action == .ignore }
+
+    static func load(_ configuration: NEVPNProtocol?) -> DemandRules {
+        guard let proto = configuration as? NETunnelProviderProtocol,
+              let data = proto.providerConfiguration?["rules"] as? Data,
+              let rules = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
+        return rules
+    }
+
+    func domains(_ rule: Interface) -> [String: String] {
+        guard detect, rule.action == .ignore else { return [:] }
+        var owners: [String: [String]] = [:]
+        for (name, suffix) in suffixes where !suffix.isEmpty {
+            owners[suffix.lowercased(), default: []].append(name)
+        }
+        // A shared suffix cannot identify a unique owner.
+        return owners.compactMapValues { names in
+            guard names.count == 1, rule.selected?.contains(names[0]) != false else { return nil }
+            return names[0]
+        }
+    }
+
+    func vpnRules() -> [NEOnDemandRule] {
+        var rules: [NEOnDemandRule] = []
+        func append(_ rule: NEOnDemandRule, _ type: NEOnDemandRuleInterfaceType, ssids: [String]? = nil) {
+            rule.interfaceTypeMatch = type
+            rule.ssidMatch = ssids
+            rules.append(rule)
+        }
+        func add(_ rule: Interface, _ type: NEOnDemandRuleInterfaceType) {
+            switch rule.action {
+            case .always: append(NEOnDemandRuleConnect(), type)
+            case .never: append(NEOnDemandRuleDisconnect(), type)
+            case .only:
+                append(NEOnDemandRuleConnect(), type, ssids: names)
+                append(NEOnDemandRuleDisconnect(), type)
+            case .except:
+                append(NEOnDemandRuleDisconnect(), type, ssids: names)
+                append(NEOnDemandRuleConnect(), type)
+            case .ignore:
+                let suffixes = domains(rule).keys.sorted()
+                if suffixes.isEmpty {
+                    append(NEOnDemandRuleIgnore(), type)
+                } else {
+                    let evaluate = NEOnDemandRuleEvaluateConnection()
+                    evaluate.connectionRules = [NEEvaluateConnectionRule(matchDomains: suffixes, andAction: .connectIfNeeded)]
+                    append(evaluate, type)
+                }
+            }
+        }
+        add(wifi, .wiFi)
+        add(cellular, .cellular)
+        append(NEOnDemandRuleIgnore(), .any)
+        return rules
+    }
+}

@@ -501,7 +501,9 @@ func (e *Engine) answerDNS(query []byte, network string) []byte {
 	name := q.Name.String()
 	var answers []netip.Addr
 	ttl := uint32(60)
-	if d := e.m.Router().RouteName(name); d.OK() {
+	if e.m.WakeName(name) {
+		rh.RCode = dnsmessage.RCodeServerFailure
+	} else if d := e.m.Router().RouteName(name); d.OK() {
 		if len(d.IPs) > 0 {
 			rh.RCode = dnsmessage.RCodeSuccess
 			var ips []netip.Addr

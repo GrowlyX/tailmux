@@ -49,23 +49,25 @@ type externalOS struct {
 	apply func(Settings)
 	mtu   int
 
-	mu       sync.Mutex
-	routes   map[netip.Prefix]bool
-	domains  []string
-	search   []string
-	dns      netip.Addr
-	gw       netip.Addr
-	fake     netip.Prefix
-	exit     bool
-	timer    *time.Timer
-	lastSent *Settings
+	mu        sync.Mutex
+	routes    map[netip.Prefix]bool
+	domains   []string
+	search    []string
+	dns       netip.Addr
+	gw        netip.Addr
+	fake      netip.Prefix
+	exit      bool
+	timer     *time.Timer
+	lastSent  *Settings
+	closed    bool
+	callbacks sync.WaitGroup
 }
 
 func (e *externalOS) changed() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	// reconcile adds routes one at a time; send them as one update.
-	if e.timer == nil {
+	if !e.closed && e.timer == nil {
 		e.timer = time.AfterFunc(100*time.Millisecond, e.flush)
 	}
 }
@@ -73,6 +75,10 @@ func (e *externalOS) changed() {
 func (e *externalOS) flush() {
 	e.mu.Lock()
 	e.timer = nil
+	if e.closed || !e.dns.IsValid() {
+		e.mu.Unlock()
+		return
+	}
 	s := Settings{
 		Domains: slices.Clone(e.domains), SearchDomains: slices.Clone(e.search),
 		DNS: e.dns, Gateway: e.gw, FakeRange: e.fake, Exit: e.exit, MTU: e.mtu,
@@ -91,6 +97,8 @@ func (e *externalOS) flush() {
 		return
 	}
 	e.lastSent = &s
+	e.callbacks.Add(1)
+	defer e.callbacks.Done()
 	e.mu.Unlock()
 	e.apply(s)
 }
@@ -147,6 +155,7 @@ func (e *externalOS) setExit(_ string, on bool) error {
 
 func (e *externalOS) close(string) error {
 	e.mu.Lock()
+	e.closed = true
 	if e.timer != nil {
 		e.timer.Stop()
 		e.timer = nil
