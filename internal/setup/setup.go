@@ -759,7 +759,7 @@ func (m *model) loginView() string {
 	b.WriteString("\n")
 	if n := len(l.statuses); n > 0 && done == n {
 		b.WriteString(okStyle.Render(fmt.Sprintf("  All %d tailnets connected.", n)) + " " + faint.Render("Press esc to go back.") + "\n")
-		b.WriteString(faint.Render("  Next: "+startHint(installMethod(), m.cfg.TUN.Enabled)) + "\n")
+		b.WriteString(faint.Render("  Next: "+startHint(runtime.GOOS, installMethod(), m.cfg.TUN.Enabled)) + "\n")
 	} else {
 		b.WriteString(faint.Render("  Each login page belongs to one tailnet: sign in with the account that owns it.") + "\n")
 	}
@@ -776,17 +776,21 @@ func installMethod() update.Method {
 	return method
 }
 
-func startHint(method update.Method, tun bool) string {
-	if method == update.MethodBrew {
-		if tun {
-			return "sudo brew services start tailmux  (or: sudo tailmux up)"
-		}
+func startHint(goos string, method update.Method, tun bool) string {
+	switch {
+	case method == update.MethodBrew && tun:
+		return "sudo brew services start tailmux  (or: sudo tailmux up)"
+	case method == update.MethodBrew:
 		return "brew services start tailmux  (or: tailmux up)"
-	}
-	if tun {
+	case !tun:
+		return "tailmux up"
+	case goos == "windows":
+		return "tailmux service install  (as Administrator)"
+	case goos == "darwin" && method != update.MethodApp:
+		return "sudo tailmux up" // only tailmux.app can install the service
+	default:
 		return "sudo tailmux service install  (or: sudo tailmux up)"
 	}
-	return "tailmux up"
 }
 
 func openBrowser(url string) {
