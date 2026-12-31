@@ -151,7 +151,7 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 			starting.stop()
 		}
 	}()
-	m := mux.New(cfg, mux.Options{ResolveAuthKey: lookupKey})
+	m := mux.New(cfg, mux.Options{ResolveAuthKey: lookupKey, StartInTurn: true})
 	m.ConfigPath = path
 	inst.m = m
 	if fd >= 0 && nextPolicy != nil {

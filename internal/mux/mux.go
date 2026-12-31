@@ -73,6 +73,11 @@ type Options struct {
 	ResolveAuthKey func(string) string
 	Verbose        bool
 	MemStore       bool
+	// StartInTurn starts each tailnet once the one before has connected,
+	// not all at once. A node needs the most memory while it takes in its
+	// first netmaps, and iOS ends a VPN that uses too much. On Demand
+	// starts its tailnets together either way.
+	StartInTurn bool
 }
 
 func New(cfg *Config, o Options) *Mux {
@@ -111,6 +116,10 @@ func (m *Mux) Start(ctx context.Context) error {
 		return m.applyDemand()
 	}
 	list := m.list()
+	if m.opts.StartInTurn {
+		go m.sampleTraffic(ctx)
+		return m.startInTurn(ctx, list)
+	}
 	var wg sync.WaitGroup
 	errs := make([]error, len(list))
 	for i, t := range list {
@@ -130,6 +139,29 @@ func (m *Mux) Start(ctx context.Context) error {
 		}
 	}
 	go m.sampleTraffic(ctx)
+	return errors.Join(errs...)
+}
+
+// startInTurn is Start for Options.StartInTurn. A tailnet that doesn't
+// connect holds up the ones after it for startWait at most.
+func (m *Mux) startInTurn(ctx context.Context, list []*Tailnet) error {
+	disabled := m.loadDisabled()
+	var errs []error
+	for i, t := range list {
+		if ctx.Err() != nil {
+			break
+		}
+		if m.get(t.cfg.Name) != t {
+			continue // removed while the ones before it started
+		}
+		err := t.start(ctx)
+		errs = append(errs, err)
+		if disabled[t.cfg.State] && t.lc != nil {
+			errs = append(errs, t.setEnabled(ctx, false))
+		} else if err == nil && i < len(list)-1 {
+			t.settle(ctx)
+		}
+	}
 	return errors.Join(errs...)
 }
 

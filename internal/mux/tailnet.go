@@ -160,6 +160,41 @@ func (t *Tailnet) start(ctx context.Context) error {
 // been quiet, in case a change to them ever comes without a message.
 const peersEvery = 30 * time.Second
 
+// startWait is how long a tailnet may take to connect before the next one
+// starts anyway (Options.StartInTurn), and settleWait how long the next
+// one waits after that, for the netmaps that follow the first.
+const (
+	startWait  = 5 * time.Second
+	settleWait = 500 * time.Millisecond
+)
+
+// settle waits until the node has connected and taken in its first
+// netmaps. It doesn't wait for a node that waits for someone (a login, an
+// approval, a Tailnet Lock signature) or is off, nor longer than startWait.
+func (t *Tailnet) settle(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, startWait)
+	defer cancel()
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for !t.Snapshot().Running {
+		t.mu.Lock()
+		waits := t.authURL != "" || t.state == ipn.NeedsMachineAuth.String() || t.stopErr != "" || t.lock.needsSignature()
+		t.mu.Unlock()
+		if waits || !t.Enabled() {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(settleWait):
+	}
+}
+
 // client is the node's local API, once the node has started. Names and
 // pings can come for a tailnet before that: its alias is routed to it
 // whatever its state.

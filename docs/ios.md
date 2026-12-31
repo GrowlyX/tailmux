@@ -67,6 +67,11 @@ while tailmux's is on. iOS also stops a VPN extension that uses more than about
 to keep memory use down. Go's 42 MiB soft limit includes stacks and runtime
 metadata. Large tailnets can still push the extension over the iOS limit.
 
+A tailnet needs the most memory while it connects, so on iOS the tailnets
+connect one after another, in the order of the list. One that can't connect
+holds up the next for five seconds at most. With On Demand they still connect
+together.
+
 ## Diagnostics log
 
 **Settings > Diagnostics > Log** shows what tailmux and the VPN did: starts

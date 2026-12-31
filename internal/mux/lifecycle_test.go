@@ -7,8 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/GrowlyX/tailmux/internal/lab"
 	"golang.org/x/net/dns/dnsmessage"
+	"tailscale.com/net/netns"
 )
 
 func TestCloseWithoutSuccessfulStart(t *testing.T) {
@@ -73,5 +76,68 @@ func TestNotStarted(t *testing.T) {
 	}
 	if err := tn.Ping(ctx, netip.MustParseAddr("100.64.0.1")); err == nil {
 		t.Error("Ping: no error")
+	}
+}
+
+func (t *Tailnet) hasStarted() bool {
+	t.startMu.Lock()
+	defer t.startMu.Unlock()
+	return t.started
+}
+
+// With StartInTurn a tailnet starts once the one before it has connected,
+// and one that can't connect doesn't hold up the rest for good.
+func TestStartInTurn(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spins up two tailnets")
+	}
+	netns.SetEnabled(false)
+	defer netns.SetEnabled(true)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	first, last := lab.NewTailnet(t, "first"), lab.NewTailnet(t, "last")
+	first.WebNode(t, ctx)
+	last.WebNode(t, ctx)
+	cfg := &Config{StateDir: t.TempDir(), Hostname: "test", Tailnets: []TailnetConfig{
+		{Name: "first", ControlURL: first.URL, Ephemeral: true},
+		{Name: "down", ControlURL: "http://127.0.0.1:1", Ephemeral: true}, // nothing listens there
+		{Name: "last", ControlURL: last.URL, Ephemeral: true},
+	}}
+	if err := cfg.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	m := New(cfg, Options{MemStore: true, StartInTurn: true})
+	defer m.Close()
+	started := make(chan error, 1)
+	begun := time.Now()
+	go func() { started <- m.Start(ctx) }()
+
+	running := func(name string) bool { return m.Tailnet(name).Snapshot().Running }
+	for !m.Tailnet("down").hasStarted() {
+		if m.Tailnet("last").hasStarted() {
+			t.Fatal("the last tailnet started before the one before it")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !running("first") {
+		t.Error("the second tailnet started before the first was running")
+	}
+	for !m.Tailnet("last").hasStarted() {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if waited := time.Since(begun); waited < startWait {
+		t.Errorf("the last tailnet started after %v, sooner than the %v the one before may take", waited, startWait)
+	}
+	if err := <-started; err != nil {
+		t.Fatal(err)
+	}
+	lab.Eventually(t, "the last tailnet", 60*time.Second, func() error {
+		if !running("last") {
+			return errors.New("not running")
+		}
+		return nil
+	})
+	if running("down") {
+		t.Error("a tailnet without a control server is running")
 	}
 }
