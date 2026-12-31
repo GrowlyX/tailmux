@@ -17,10 +17,11 @@ struct DevicesPage: View {
 
     private var searching: Bool { !manager.query.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    private func groups(_ peers: [PeerInfo]) -> [Group] {
+    /// The tailnets that have some of peers, and the one to keep anyway.
+    private func groups(_ peers: [PeerInfo], keep: String? = nil) -> [Group] {
         let byTailnet = Dictionary(grouping: peers, by: \.tailnet)
         return store.tailnets.enumerated().compactMap { i, t in
-            guard let peers = byTailnet[t.name] else { return nil }
+            guard let peers = byTailnet[t.name] ?? (t.name == keep ? [] : nil) else { return nil }
             return Group(name: t.name, color: Palette.color(i),
                          online: peers.filter(\.online).sorted { $0.name < $1.name },
                          offline: peers.filter { !$0.online }.sorted { ($1.lastSeen ?? 0, $0.name) < ($0.lastSeen ?? 0, $1.name) })
@@ -28,10 +29,10 @@ struct DevicesPage: View {
     }
 
     var body: some View {
-        let all = groups(manager.peers)
         // A tailnet that was removed can't keep the list empty.
-        let only = all.contains { $0.name == manager.deviceTailnet } ? manager.deviceTailnet : nil
-        let shown = (searching ? groups(manager.filteredPeers) : all).filter { only == nil || $0.name == only }
+        let only = store.tailnets.contains { $0.name == manager.deviceTailnet } ? manager.deviceTailnet : nil
+        let all = groups(manager.peers, keep: only)
+        let shown = groups(searching ? manager.filteredPeers : manager.peers).filter { only == nil || $0.name == only }
         VStack(spacing: Dashboard.gap) {
             PageHeader(title: "Devices", subtitle: "\(manager.peers.filter(\.online).count) of \(manager.peers.count) online") {
                 FilterField(prompt: "Search names and IPs", query: $manager.query).frame(width: 225)
@@ -64,7 +65,7 @@ struct DevicesPage: View {
                 }
                 .padding(.vertical, 6)
                 if shown.isEmpty {
-                    Text(manager.peers.isEmpty ? "No devices yet" : "No matching devices")
+                    Text(searching ? "No matching devices" : "No devices yet")
                         .foregroundStyle(.secondary).padding(40)
                 }
             }

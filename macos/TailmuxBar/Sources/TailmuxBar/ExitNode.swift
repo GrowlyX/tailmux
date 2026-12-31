@@ -5,7 +5,9 @@ struct ExitNodePage: View {
     @ObservedObject var store: Store
     @ObservedObject var manager: Manager
 
-    private var searching: Bool { !manager.exitQuery.trimmingCharacters(in: .whitespaces).isEmpty }
+    // Without exit nodes the search field is gone, and what was typed in it
+    // mustn't keep Direct hidden.
+    private var searching: Bool { !store.exitNodes.isEmpty && !manager.exitQuery.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
         let catalog = ExitCatalog(store.exitNodes, query: manager.exitQuery)
