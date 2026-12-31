@@ -48,14 +48,19 @@ final class Phone {
 
     func loadVPN() async {
         do {
-            let all = try await NETunnelProviderManager.loadAllFromPreferences()
-            manager = all.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == Shared.tunnelBundleID }
+            manager = try await VPNSwitch.manager()
             vpnInstalled = manager != nil
             watch()
         } catch {
             vpnUnavailable = true
             vpnError = error.localizedDescription
         }
+    }
+
+    /// Picks up changes made outside the app.
+    func reloadVPN() async {
+        guard vpnInstalled, !savingRules else { return }
+        await loadVPN()
     }
 
     /// Adds tailmux to Settings › VPN. iOS asks the user to allow it.
@@ -89,7 +94,7 @@ final class Phone {
         stopInApp()
         do {
             try manager.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)])
-            UserDefaults.standard.removeObject(forKey: "vpnPaused")
+            VPNSwitch.paused = false
         } catch {
             vpnError = Phone.describe(error)
         }
@@ -97,7 +102,7 @@ final class Phone {
 
     func disconnectVPN() {
         guard !savingRules else { return }
-        UserDefaults.standard.set(true, forKey: "vpnPaused")
+        VPNSwitch.paused = true
         if onDemand {
             Task {
                 await setOnDemand(false)
@@ -128,7 +133,7 @@ final class Phone {
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
             watch()
-            if onDemand { UserDefaults.standard.removeObject(forKey: "vpnPaused") }
+            if onDemand { VPNSwitch.paused = false }
         } catch {
             vpnError = Self.describe(error)
             await loadVPN()
@@ -141,6 +146,7 @@ final class Phone {
         manager = nil
         vpnInstalled = false
         vpnStatus = .invalid
+        Kind.reload()
     }
 
     private func watch() {
@@ -154,6 +160,7 @@ final class Phone {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.vpnStatus = self.manager?.connection.status ?? .invalid
+                Kind.reload()
             }
         }
     }
@@ -200,7 +207,7 @@ final class Phone {
     func ensureRunning() {
         guard PhoneConfig.exists else { return }
         if vpnInstalled {
-            guard !onDemand, !UserDefaults.standard.bool(forKey: "vpnPaused") else { return }
+            guard !onDemand, !VPNSwitch.paused else { return }
             if vpnStatus == .disconnected || vpnStatus == .invalid { connectVPN() }
         } else {
             startInApp()
@@ -213,7 +220,7 @@ final class Phone {
         if onDemand { await setOnDemand(false) }
         manager?.connection.stopVPNTunnel()
         await removeVPN()
-        UserDefaults.standard.removeObject(forKey: "vpnPaused")
+        VPNSwitch.paused = false
         PhoneConfig.erase()
     }
 }

@@ -4,3 +4,5 @@ Tailmux/Tailmux.entitlements
 TailmuxTunnel/Info.plist
 TailmuxTunnel/TailmuxTunnel.entitlements
 build/
+TailmuxWidgets/Info.plist
+TailmuxWidgets/TailmuxWidgets.entitlements

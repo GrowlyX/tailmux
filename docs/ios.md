@@ -66,6 +66,24 @@ while tailmux's is on. iOS also stops a VPN extension that uses more than about
 50 MB. tailmux caps its Go heap at 36 MB. In the simulator, two lab tailnets
 added about 8 MB to the app's footprint, but large tailnets will use more.
 
+## Widget, Control Center and Shortcuts
+
+These switch the VPN without opening the app. Install the VPN in the app first.
+
+- **Home screen widget**: lists your tailnets and turns the VPN on or off.
+- **Control Center** (iOS 18 and later): a tailmux toggle, also for the Lock
+  Screen and the Action button.
+- **Shortcuts and Siri**: turn tailmux on or off, turn one tailnet on or off
+  while the VPN is on, and ask whether it is on. Use them in automations, for
+  example to turn tailmux on when you leave home.
+
+Turning the VPN off this way also turns VPN On Demand off, as in the app. A
+change made in iOS Settings shows in the widget the next time you open the app,
+or within about half an hour: the tunnel doesn't update it, to save memory.
+
+The widget extension (`ios/TailmuxWidgets`) needs its own bundle ID, with the
+same Network Extension and App Groups capabilities as the app and the tunnel.
+
 ## Reaching a Mac
 
 The simulator can reach the development daemon at `127.0.0.1:1056`.
