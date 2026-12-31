@@ -476,8 +476,17 @@ func (t *Tailnet) exitReady() (bool, string) {
 	return true, ""
 }
 
+// snapEqual and peerEqual compare every field: TestSnapEqual fails for one
+// they miss.
 func snapEqual(a, b Snapshot) bool {
-	return fmt.Sprintf("%v", a) == fmt.Sprintf("%v", b)
+	return a.PeerOnly == b.PeerOnly && a.Name == b.Name && a.Priority == b.Priority && a.Suffix == b.Suffix &&
+		a.Running == b.Running && a.OverrideDNS == b.OverrideDNS && a.Reconnecting == b.Reconnecting &&
+		slices.Equal(a.SplitDNS, b.SplitDNS) && slices.EqualFunc(a.Peers, b.Peers, peerEqual)
+}
+
+func peerEqual(a, b Peer) bool {
+	return a.Name == b.Name && a.FQDN == b.FQDN && a.Online == b.Online && a.ID == b.ID && a.Exit == b.Exit &&
+		a.Location == b.Location && slices.Equal(a.IPs, b.IPs) && slices.Equal(a.Routes, b.Routes)
 }
 
 // errStopsTailnet reports whether an IPN ErrMessage in n comes with the
