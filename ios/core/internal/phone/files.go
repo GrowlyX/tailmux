@@ -302,6 +302,9 @@ func (f *Files) start(t *transfer, move func(context.Context, func(int64)) error
 		case <-ctx.Done():
 			return
 		}
+		if ctx.Err() != nil {
+			return // cancelled just as its turn came
+		}
 		set(func() { t.State = "moving" })
 		err := move(ctx, func(n int64) { set(func() { t.Moved += n }) })
 		set(func() {
