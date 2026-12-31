@@ -2,7 +2,6 @@ import SwiftUI
 
 struct DemandView: View {
     @Environment(Phone.self) private var phone
-    @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State var rules: DemandRules
 
@@ -23,7 +22,7 @@ struct DemandView: View {
             Section {
                 Toggle("VPN On Demand", isOn: $rules.enabled).accessibilityIdentifier("vpn-on-demand")
             } footer: {
-                Text("Turning the VPN off in tailmux also turns off On Demand. Saved rules apply on the next VPN connection.")
+                Text("Always, Only On and Except On pause while you have the VPN off in tailmux. After using another app's VPN, turn tailmux on once to bring all rules back. Saved rules apply on the next VPN connection.")
             }
             if rules.enabled {
                 interface("Wi-Fi", $rules.wifi, wifi: true)
@@ -48,9 +47,7 @@ struct DemandView: View {
         .navigationTitle("VPN On Demand")
         .onAppear {
             rules.suffixes = rules.suffixes.filter { names.contains($0.key) }
-            for net in store.tailnets {
-                if let suffix = net.suffix, !suffix.isEmpty { rules.suffixes[net.name] = suffix }
-            }
+            for (name, suffix) in Store.suffixes where names.contains(name) { rules.suffixes[name] = suffix }
         }
         .toolbar {
             Button("Save") {

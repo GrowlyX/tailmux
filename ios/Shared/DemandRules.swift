@@ -23,6 +23,14 @@ struct DemandRules: Codable {
     var networks = ""
     var detect = false
     var suffixes: [String: String] = [:]
+    /// Set while the user has the VPN off, since iOS would start it again
+    /// at once. Optional: rules saved earlier don't have it.
+    var paused: Bool?
+
+    /// Whether a network by itself starts the VPN.
+    var connects: Bool {
+        [wifi, cellular].contains { [.always, .only, .except].contains($0.action) }
+    }
 
     var names: [String] {
         networks.components(separatedBy: .newlines).filter { !$0.isEmpty }
