@@ -153,7 +153,22 @@ final class Phone {
         observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
+                let before = self.vpnStatus
                 self.vpnStatus = self.manager?.connection.status ?? .invalid
+                if self.vpnStatus == .connected { self.vpnError = nil }
+                if self.vpnStatus == .disconnected, before != .disconnected { self.explainStop() }
+            }
+        }
+    }
+
+    /// Shows why the tunnel stopped, if something went wrong: starting it
+    /// only fails later, in the extension.
+    private func explainStop() {
+        manager?.connection.fetchLastDisconnectError { [weak self] error in
+            guard let error else { return }
+            let text = error.localizedDescription
+            Task { @MainActor in
+                if self?.vpnStatus == .disconnected { self?.vpnError = text }
             }
         }
     }
