@@ -26,11 +26,14 @@ struct SetTailnet: AppIntent {
     @Parameter(title: "Tailnet") var tailnet: TailnetEntity
     @Parameter(title: "On", default: true, displayName: .init(true: "on", false: "off")) var on: Bool
 
+    init() {}
+    init(on: Bool) { self.on = on }
+
     @MainActor
     func perform() async throws -> some IntentResult {
         guard PhoneConfig.tailnetNames.contains(tailnet.id) else { throw VPNSwitchError.unknownTailnet }
         guard let m = try await VPNSwitch.manager() else { throw VPNSwitchError.notInstalled }
-        guard m.connection.status == .connected, let session = m.connection as? NETunnelProviderSession else { throw VPNSwitchError.off }
+        guard [.connected, .reasserting].contains(m.connection.status), let session = m.connection as? NETunnelProviderSession else { throw VPNSwitchError.off }
         // Shortcuts can start the app without its screens, which set this.
         if PhoneTransport.session == nil { PhoneTransport.session = session }
         _ = try await PhoneTransport.request("POST", "tailnets/\(tailnet.id)/\(on ? "enable" : "disable")")
@@ -44,7 +47,11 @@ struct TailmuxShortcuts: AppShortcutsProvider {
                     shortTitle: "Turn On", systemImageName: "circle.grid.3x3.fill")
         AppShortcut(intent: SetVPN(on: false), phrases: ["Turn off \(.applicationName)", "Disconnect \(.applicationName)"],
                     shortTitle: "Turn Off", systemImageName: "circle.grid.3x3")
-        AppShortcut(intent: SetTailnet(), phrases: ["Turn on a \(.applicationName) tailnet", "Turn a \(.applicationName) tailnet on or off"],
-                    shortTitle: "Tailnet", systemImageName: "point.3.connected.trianglepath.dotted")
+        AppShortcut(intent: IsVPNOn(), phrases: ["Is \(.applicationName) on", "Is \(.applicationName) connected"],
+                    shortTitle: "Is It On?", systemImageName: "questionmark.circle")
+        AppShortcut(intent: SetTailnet(on: true), phrases: ["Turn on a \(.applicationName) tailnet"],
+                    shortTitle: "Turn On a Tailnet", systemImageName: "point.3.filled.connected.trianglepath.dotted")
+        AppShortcut(intent: SetTailnet(on: false), phrases: ["Turn off a \(.applicationName) tailnet"],
+                    shortTitle: "Turn Off a Tailnet", systemImageName: "point.3.connected.trianglepath.dotted")
     }
 }

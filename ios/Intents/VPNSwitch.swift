@@ -33,23 +33,27 @@ enum VPNSwitch {
         guard let m = try await manager() else { throw VPNSwitchError.notInstalled }
         paused = !on
         if on {
-            guard !isOn(m.connection.status) else { return }
             // One that is still stopping refuses to start.
             try await wait(m, until: { $0 != .disconnecting })
-            if !m.isEnabled {
-                m.isEnabled = true // another VPN app was chosen since
-                try await m.saveToPreferences()
-                try await m.loadFromPreferences()
+            if !isOn(m.connection.status) {
+                if !m.isEnabled {
+                    m.isEnabled = true // another VPN app was chosen since
+                    try await m.saveToPreferences()
+                    try await m.loadFromPreferences()
+                }
+                try m.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)])
+                // It counts as disconnected until iOS has launched the tunnel.
+                try await wait(m, for: 3, until: { $0 != .disconnected })
             }
-            try m.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)])
-            // It counts as disconnected until iOS has launched the tunnel.
-            try await wait(m, for: 3, until: { $0 != .disconnected })
+            // The next step of a shortcut may need it connected.
             try await wait(m, until: { $0 != .connecting })
             guard isOn(m.connection.status) else { throw VPNSwitchError.didNotStart }
+            guard m.connection.status != .connecting else { throw VPNSwitchError.tooSlow }
         } else {
             if m.isOnDemandEnabled { try await stopOnDemand(m) } // it would start the VPN again
             m.connection.stopVPNTunnel()
             try await wait(m, until: { $0 == .disconnected || $0 == .invalid })
+            guard m.connection.status != .disconnecting else { throw VPNSwitchError.tooSlow }
         }
     }
 
@@ -77,12 +81,13 @@ enum VPNSwitch {
 }
 
 enum VPNSwitchError: Error, CustomLocalizedStringResourceConvertible {
-    case notInstalled, didNotStart, off, unknownTailnet
+    case notInstalled, didNotStart, tooSlow, off, unknownTailnet
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .notInstalled: return "Open tailmux and install its VPN first."
         case .didNotStart: return "The VPN didn't start. Open tailmux to see why."
+        case .tooSlow: return "The VPN is taking long. Open tailmux to see how it goes."
         case .off: return "tailmux's VPN is off."
         case .unknownTailnet: return "tailmux has no tailnet with that name."
         }

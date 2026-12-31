@@ -24,8 +24,9 @@ struct IsVPNOn: AppIntent {
     static let title: LocalizedStringResource = "Is tailmux On?"
     static let description = IntentDescription("Tells whether the tailmux VPN is on.")
 
-    func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
-        .result(value: await VPNSwitch.isOn())
+    func perform() async throws -> some IntentResult & ReturnsValue<Bool> & ProvidesDialog {
+        let on = await VPNSwitch.isOn()
+        return .result(value: on, dialog: on ? "tailmux is on." : "tailmux is off.")
     }
 }
 
