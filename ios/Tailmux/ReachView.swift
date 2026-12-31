@@ -32,7 +32,9 @@ struct ReachView: View {
                 .disabled(host.trimmingCharacters(in: .whitespaces).isEmpty || busy)
                 .accessibilityIdentifier("go")
             } footer: {
-                Text("The request goes through the daemon's HTTP proxy, so it leaves through whichever tailnet owns the destination.")
+                Text(store.mode == .phone
+                     ? "tailmux sends the request through the tailnet that owns the destination, never around it, and shows the first 4 KB."
+                     : "The request goes through the daemon's HTTP proxy, so it leaves through whichever tailnet owns the destination.")
             }
 
             if let r = resolved {
