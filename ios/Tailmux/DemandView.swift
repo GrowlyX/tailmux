@@ -50,7 +50,7 @@ struct DemandView: View {
                     } header: {
                         Text("MagicDNS")
                     } footer: {
-                        Text("Where Do Nothing is selected, looking up a tailnet's hostname connects that tailnet, until the VPN stops or the network changes. This doesn't work in every app, and the first try may fail.")
+                        Text("Where Do Nothing is selected, looking up a tailnet's hostname connects that tailnet, even after you turned the VPN off. It stays connected until the VPN stops or the network changes. This doesn't work in every app, and the first try may fail.")
                     }
                 }
             }
