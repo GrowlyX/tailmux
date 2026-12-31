@@ -73,7 +73,7 @@ list. One that can't connect holds up the next for five seconds at most. One
 that won't fit starts out paused.
 
 When the VPN gets close to the limit, tailmux first hands unused memory back
-to iOS. If less than 6 MB is still left, it pauses a tailnet: the last one in
+to iOS. If that isn't enough, it pauses a tailnet: the last one in
 the list, except the exit node's, the last one running, and those you turned
 on by hand while others remain. The app shows it as **Paused to save memory**.
 If it was running, its names and routes stay reserved, so nothing meant for it

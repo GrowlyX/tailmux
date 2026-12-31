@@ -57,6 +57,10 @@ func watchMemory(ctx context.Context, m *mux.Mux) {
 			_, ok := m.PauseOne("the VPN was running out of memory")
 			return ok
 		},
+		Left: func() uint64 {
+			_, _, left, _ := phone.ProcessMemory()
+			return left
+		},
 	}
 	for next := time.Duration(0); ; {
 		select {

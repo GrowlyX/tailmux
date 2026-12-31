@@ -6,8 +6,8 @@ const (
 	// Reading the memory costs a wakeup, so look often only when it matters.
 	memoryRoomy = 16 << 20
 	memoryTight = 10 << 20 // hand unused memory back
-	memoryLow   = 6 << 20  // that didn't help: use less
-	memoryLast  = 3 << 20  // don't wait to see whether it helps
+	memoryLow   = 6 << 20  // and pause a tailnet if that doesn't help
+	memoryLast  = 3 << 20  // what must stay free while a tailnet connects
 )
 
 // MemoryGuard keeps the process below the memory limit where iOS would end
@@ -15,8 +15,9 @@ const (
 type MemoryGuard struct {
 	Free  func()      // hands unused memory back to iOS
 	Pause func() bool // shuts a tailnet down, if one can be spared
+	Left  func() uint64
 
-	freed, paused time.Time
+	freed time.Time
 }
 
 // Check acts on a reading and says when to take the next one.
@@ -28,21 +29,15 @@ func (g *MemoryGuard) Check(now time.Time, m Memory) time.Duration {
 		return time.Second
 	}
 	// What it frees is soon in use again, so don't do it all the time.
-	justFreed := !g.freed.IsZero() && now.Sub(g.freed) < 10*time.Second
-	if !justFreed {
-		g.freed = now
-		g.Free()
-		if m.Left >= memoryLast {
-			return time.Second
-		}
+	if m.Left >= memoryLow && !g.freed.IsZero() && now.Sub(g.freed) < 10*time.Second {
+		return time.Second
 	}
-	// A paused tailnet's memory takes a moment to come back.
-	if m.Left < memoryLow && (g.paused.IsZero() || now.Sub(g.paused) >= 5*time.Second) {
-		if g.Pause() {
-			g.freed = now
-			g.Free()
-		}
-		g.paused = now
+	g.freed = now
+	g.Free()
+	// Much of what is in use may be garbage: two tailnets of 1000 devices
+	// go up and down by 10 MB. Only what is left after freeing counts.
+	if m.Left < memoryLow && g.Left() < memoryTight && g.Pause() {
+		g.Free()
 	}
 	return time.Second
 }
