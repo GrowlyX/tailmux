@@ -23,8 +23,10 @@ import "C"
 import (
 	"context"
 	"log"
+	"runtime/debug"
 	"time"
 
+	"github.com/GrowlyX/tailmux/internal/mux"
 	"github.com/GrowlyX/tailmux/ios/core/internal/phone"
 )
 
@@ -38,20 +40,37 @@ func processMemory() (used, peak, left uint64, ok bool) {
 	return uint64(u), uint64(p), uint64(l), true
 }
 
-// logMemory keeps a record in the log, so that when iOS ends the tunnel for
-// using too much, the log shows what led up to it.
-func logMemory(ctx context.Context) {
+func memoryRoom() func() bool {
+	r := phone.MemoryRoom{Free: debug.FreeOSMemory}
+	r.Start()
+	return r.More
+}
+
+// watchMemory keeps the process below iOS's limit. It also keeps a record in
+// the log, so that when iOS ends the tunnel for using too much, the log shows
+// what led up to it.
+func watchMemory(ctx context.Context, m *mux.Mux) {
 	var rec phone.MemoryRecorder
-	tick := time.NewTicker(5 * time.Second)
-	defer tick.Stop()
-	for {
-		if m, ok := phone.ReadMemory(); ok && rec.Worth(time.Now(), m) {
-			log.Print(m)
-		}
+	guard := phone.MemoryGuard{
+		Free: debug.FreeOSMemory,
+		Pause: func() bool {
+			_, ok := m.PauseOne("the VPN was running out of memory")
+			return ok
+		},
+	}
+	for next := time.Duration(0); ; {
 		select {
 		case <-ctx.Done():
 			return
-		case <-tick.C:
+		case <-time.After(next):
 		}
+		mem, ok := phone.ReadMemory()
+		if !ok {
+			return
+		}
+		if rec.Worth(time.Now(), mem) {
+			log.Print(mem)
+		}
+		next = guard.Check(time.Now(), mem)
 	}
 }

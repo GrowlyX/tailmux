@@ -36,14 +36,26 @@ func main() {
 	config := flag.String("config", "", "config of the lab (TAILMUX_LAB)")
 	idle := flag.Duration("idle", 30*time.Second, "how long to idle before and after the downloads")
 	downloads := flag.Int("downloads", 3, "how many times to load 50 MB from each tailnet")
+	ceiling := flag.Float64("ceiling", 0, "pretend iOS ends the process at this many MB; the simulator has no limit")
 	limit := flag.Int64("limit", tunnelLimitMB, "Go memory limit in MiB")
 	gc := flag.Int("gc", tunnelGC, "GOGC percentage")
 	procs := flag.Int("procs", tunnelProcs, "GOMAXPROCS (0 keeps the runtime default)")
 	profile := flag.String("profile", "", "write <this>.heap and <this>.goroutine at the end")
 	flag.Parse()
+	log.SetOutput(os.Stdout)
 
 	openTunnel = func(int) (wgtun.Device, error) { return tuntest.NewChannelTUN().TUN(), nil }
 	tuneTunnel(*procs, *gc, *limit)
+	if *ceiling > 0 {
+		read, most := phone.ProcessMemory, uint64(*ceiling*(1<<20))
+		phone.ProcessMemory = func() (used, peak, left uint64, ok bool) {
+			used, peak, _, ok = read()
+			if peak > most {
+				log.Fatalf("iOS would have ended the VPN: %.1f MB", float64(peak)/(1<<20))
+			}
+			return used, peak, most - used, ok
+		}
+	}
 	base, _ := phone.ReadMemory()
 	fmt.Println("start    ", base)
 	inst, err := start(*config, 0, func(tun.Settings) {})
@@ -54,7 +66,7 @@ func main() {
 	for ready := false; !ready; time.Sleep(100 * time.Millisecond) {
 		ready = true
 		for _, t := range inst.m.Status().Tailnets {
-			ready = ready && t.State == "Running" && t.Peers > 0
+			ready = ready && (t.Paused != "" || t.State == "Running" && t.Peers > 0)
 		}
 		if time.Since(begun) > time.Minute {
 			log.Fatal("the tailnets didn't connect")
@@ -77,6 +89,9 @@ func main() {
 	started := time.Now()
 	for range *downloads {
 		for _, t := range inst.m.Status().Tailnets {
+			if t.Paused != "" {
+				continue
+			}
 			resp, err := c.Get("http://web." + t.Name + "/?bytes=50000000")
 			if err != nil {
 				log.Fatal(err)

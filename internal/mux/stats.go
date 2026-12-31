@@ -148,7 +148,7 @@ func (m *Mux) loadDisabled() map[string]bool {
 func (m *Mux) saveDisabled() error {
 	var names []string
 	for _, t := range m.list() {
-		if !t.Enabled() {
+		if !t.Enabled() && t.paused.Load() == nil {
 			names = append(names, t.cfg.State)
 		}
 	}
@@ -160,6 +160,9 @@ func (m *Mux) saveDisabled() error {
 // SetEnabled takes a tailnet down (like `tailscale down`) or back up.
 // A disabled tailnet keeps its login but routes nothing.
 func (m *Mux) SetEnabled(ctx context.Context, name string, on bool) error {
+	if m.opts.Room != nil {
+		return m.setNode(ctx, name, on)
+	}
 	if m.demand != nil {
 		return m.toggleDemand(ctx, name, on)
 	}

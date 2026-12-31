@@ -1,0 +1,286 @@
+package mux
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"os"
+	"slices"
+)
+
+// PauseOne shuts one tailnet's node down to free its memory, and returns its
+// name. Unlike a disabled one, a paused tailnet keeps its routes and names,
+// so nothing meant for it goes out over the open network. Connections fail
+// until the user enables it again or tailmux restarts. The exit node's
+// tailnet and the last one running are never paused; ok is false when there
+// is nothing else.
+func (m *Mux) PauseOne(why string) (name string, ok bool) {
+	defer m.lockNodes()()
+	return m.pauseOne(why)
+}
+
+func (m *Mux) pauseOne(why string) (name string, ok bool) {
+	old := m.leastNeeded()
+	if old == nil {
+		return "", false
+	}
+	if !old.Enabled() {
+		why = "" // it's off already, and stays off
+	}
+	m.stopNode(old, why)
+	return old.cfg.Name, true
+}
+
+// leastNeeded is the node to stop first, or nil.
+func (m *Mux) leastNeeded() *Tailnet {
+	var up []*Tailnet
+	running := 0
+	for _, t := range m.list() {
+		if t.hasStarted() {
+			if !t.Enabled() {
+				return t
+			}
+			up = append(up, t)
+			if t.Snapshot().Running {
+				running++
+			}
+		}
+	}
+	exit := m.ExitNode()
+	keep := len(up) == 1
+	up = slices.DeleteFunc(up, func(t *Tailnet) bool {
+		return keep || (exit != nil && exit.Tailnet == t.cfg.Name) || (running == 1 && t.Snapshot().Running)
+	})
+	if len(up) == 0 {
+		return nil
+	}
+	m.tmu.RLock()
+	defer m.tmu.RUnlock()
+	// Last in the config goes first, but what the user turned on by hand
+	// goes last.
+	return slices.MinFunc(up, func(a, b *Tailnet) int {
+		return cmp.Or(cmp.Compare(m.asked[a.cfg.Name], m.asked[b.cfg.Name]), cmp.Compare(b.priority, a.priority))
+	})
+}
+
+// stopNode puts a node that hasn't started in the place of old, and closes
+// that: paused if there is a reason why, else off. A disabled node would keep
+// nearly all its memory. Called under the nodes' lock, so next can't start
+// before the old node has let go of the login.
+func (m *Mux) stopNode(old *Tailnet, why string) {
+	next := newTailnet(old.cfg, old.priority, m.tailnetOpts(), m.rebuild)
+	next.disabled.Store(true)
+	snap := old.Snapshot()
+	old.disabled.Store(true)
+	old.mu.Lock()
+	next.exitWant = old.exitWant
+	old.mu.Unlock()
+	if why != "" {
+		next.paused.Store(&why)
+		old.paused.Store(&why)
+		snap.Reconnecting = snap.active()
+		snap.Running = false
+		snap.OverrideDNS = false // or no name on the device would resolve
+		next.snap = snap
+		old.logf("paused: %s", why)
+	} else {
+		old.logf("off")
+	}
+	m.tmu.Lock()
+	if i := slices.Index(m.tailnets, old); i >= 0 {
+		m.tailnets[i] = next
+		m.byName[old.cfg.Name] = next
+	}
+	m.tmu.Unlock()
+	m.rebuild()
+	if err := old.close(); err != nil {
+		old.logf("shutting down: %v", err)
+	}
+}
+
+// lockNodes serializes starting and stopping nodes, where that depends on
+// the others: with a Demand or Options.Room.
+func (m *Mux) lockNodes() (unlock func()) {
+	if d := m.demand; d != nil {
+		d.Lock()
+		return d.Unlock
+	}
+	if m.opts.Room == nil {
+		return func() {}
+	}
+	m.nodesMu.Lock()
+	return m.nodesMu.Unlock
+}
+
+func (m *Mux) tailnetOpts() tailnetOpts {
+	return tailnetOpts{stateDir: m.cfg.StateDir, verbose: m.opts.Verbose, memStore: m.opts.MemStore, pins: m.cfg.pins()}
+}
+
+// noteAsked remembers that the user turned a tailnet on.
+func (m *Mux) noteAsked(name string) {
+	m.tmu.Lock()
+	defer m.tmu.Unlock()
+	if m.asked == nil {
+		m.asked = map[string]int{}
+	}
+	last := 0
+	for _, n := range m.asked {
+		last = max(last, n)
+	}
+	m.asked[name] = last + 1
+}
+
+func (t *Tailnet) hasStarted() bool {
+	t.startMu.Lock()
+	defer t.startMu.Unlock()
+	return t.started
+}
+
+func (t *Tailnet) pausedErr() error {
+	if why := t.paused.Load(); why != nil {
+		return fmt.Errorf("tailnet %s is paused: %s", t.cfg.Name, *why)
+	}
+	return nil
+}
+
+// unpause turns a paused tailnet into a disabled one.
+func (t *Tailnet) unpause() {
+	if t.paused.Swap(nil) == nil {
+		return
+	}
+	t.mu.Lock()
+	t.snap = Snapshot{Name: t.cfg.Name, Priority: t.priority}
+	t.mu.Unlock()
+	if t.onChange != nil {
+		t.onChange()
+	}
+}
+
+// startInTurn is Start with Options.Room. A tailnet that doesn't connect
+// holds up the ones after it for startWait at most.
+func (m *Mux) startInTurn(ctx context.Context) error {
+	list := m.list()
+	if exit := m.ExitNode(); exit != nil { // the one that must run
+		if i := slices.Index(list, m.get(exit.Tailnet)); i > 0 {
+			t := list[i]
+			list = slices.Insert(slices.Delete(list, i, i+1), 0, t)
+		}
+	}
+	var errs []error
+	for i, t := range list {
+		if ctx.Err() != nil {
+			break
+		}
+		on, err := m.startNext(ctx, t)
+		if err != nil {
+			errs = append(errs, err)
+		} else if on && i < len(list)-1 {
+			t.settle(ctx)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// startNext holds the lock for one tailnet at a time, since DNS lookups need
+// it too.
+func (m *Mux) startNext(ctx context.Context, t *Tailnet) (on bool, err error) {
+	defer m.lockNodes()()
+	if m.get(t.cfg.Name) != t || t.hasStarted() {
+		return false, nil // removed or started meanwhile
+	}
+	if m.demand != nil {
+		on = m.selected(t.cfg.Name)
+	} else {
+		on = t.Enabled()
+	}
+	if on && !m.fits(t) {
+		return false, nil
+	}
+	if err := m.switchNode(ctx, t, on); err != nil {
+		if m.demand == nil {
+			t.disabled.Store(false) // it failed, nobody turned it off
+		}
+		t.mu.Lock()
+		t.err = err.Error()
+		t.mu.Unlock()
+		return false, err
+	}
+	return on, nil
+}
+
+// hasRoom reports whether there is memory to start t. The first one always
+// may. Called under the nodes' lock, as are those below.
+func (m *Mux) hasRoom(t *Tailnet) bool {
+	return m.opts.Room == nil || t.hasStarted() || !slices.ContainsFunc(m.list(), (*Tailnet).hasStarted) || m.opts.Room()
+}
+
+// fits is hasRoom for a tailnet about to start by itself: if it doesn't fit,
+// it is paused.
+func (m *Mux) fits(t *Tailnet) bool {
+	if t.paused.Load() != nil {
+		return false // only the user starts it again
+	}
+	if m.hasRoom(t) {
+		return true
+	}
+	why := "not enough memory for it"
+	t.paused.Store(&why)
+	t.disabled.Store(true)
+	t.logf("paused: %s", why)
+	return false
+}
+
+// makeRoom is hasRoom for a tailnet the user asked for: if it doesn't fit,
+// another one is paused.
+func (m *Mux) makeRoom(t *Tailnet) bool {
+	m.noteAsked(t.cfg.Name)
+	if m.hasRoom(t) {
+		return true
+	}
+	_, ok := m.pauseOne("to make room for " + t.cfg.Name)
+	return ok
+}
+
+// setNode is SetEnabled with Options.Room: a tailnet that is off has no node.
+func (m *Mux) setNode(ctx context.Context, name string, on bool) error {
+	defer m.lockNodes()()
+	t := m.get(name)
+	if t == nil {
+		return os.ErrNotExist
+	}
+	if on && !m.makeRoom(t) {
+		return fmt.Errorf("not enough memory for %s: turn another tailnet or the exit node off first", name)
+	}
+	if on || !t.hasStarted() {
+		if err := m.switchNode(ctx, t, on); err != nil {
+			return err
+		}
+	} else {
+		m.stopNode(t, "")
+	}
+	if e := m.ExitNode(); !on && e != nil && e.Tailnet == name {
+		m.exitConns.closeAll()
+	}
+	if m.demand != nil {
+		m.demand.blocked[name] = !on
+		return nil
+	}
+	return m.saveDisabled()
+}
+
+// applyDemandInTurn is applyDemand with Options.Room. It returns once the
+// tailnets that aren't selected any more are gone.
+func (m *Mux) applyDemandInTurn(ctx context.Context) {
+	for _, t := range m.list() {
+		if t.hasStarted() && !m.selected(t.cfg.Name) {
+			m.stopNode(t, "")
+		}
+	}
+	go func() {
+		if err := m.startInTurn(ctx); err != nil && ctx.Err() == nil {
+			log.Printf("start: %v", err)
+		}
+	}()
+}

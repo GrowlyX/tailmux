@@ -84,6 +84,10 @@ func (m *Mux) applyDemand() error {
 	if ctx == nil {
 		return nil
 	}
+	if m.opts.Room != nil {
+		m.applyDemandInTurn(ctx)
+		return nil
+	}
 	var errs []error
 	for _, t := range m.list() {
 		if err := m.switchNode(ctx, t, m.selected(t.cfg.Name)); err != nil {
@@ -100,6 +104,7 @@ func (m *Mux) switchNode(ctx context.Context, t *Tailnet, on bool) error {
 	if t.lc == nil {
 		t.disabled.Store(!on)
 		if !on {
+			t.unpause()
 			return nil
 		}
 		// The IPN watcher must outlive the enable request. Only the
@@ -113,6 +118,7 @@ func (m *Mux) switchNode(ctx context.Context, t *Tailnet, on bool) error {
 			t.disabled.Store(true)
 			return err
 		}
+		t.paused.Store(nil) // only now: what checks it uses the node next
 	} else if t.Enabled() == on {
 		return nil
 	}
@@ -166,7 +172,7 @@ func (m *Mux) WakeName(query string) bool {
 		return false
 	}
 	ctx := m.lifetime()
-	if ctx == nil || m.switchNode(ctx, t, true) != nil {
+	if ctx == nil || !m.fits(t) || m.switchNode(ctx, t, true) != nil {
 		return true
 	}
 	return !t.Snapshot().Running

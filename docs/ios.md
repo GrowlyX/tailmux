@@ -68,9 +68,19 @@ to keep memory use down. Go's 42 MiB soft limit includes stacks and runtime
 metadata. Large tailnets can still push the extension over the iOS limit.
 
 A tailnet needs the most memory while it connects, so on iOS the tailnets
-connect one after another, in the order of the list. One that can't connect
-holds up the next for five seconds at most. With On Demand they still connect
-together.
+connect one after another: the exit node's first, then in the order of the
+list. One that can't connect holds up the next for five seconds at most. One
+that won't fit starts out paused.
+
+When the VPN gets close to the limit, tailmux first hands unused memory back
+to iOS. If less than 6 MB is still left, it pauses a tailnet: the last one in
+the list, except the exit node's, the last one running, and those you turned
+on by hand while others remain. The app shows it as **Paused to save memory**.
+If it was running, its names and routes stay reserved, so nothing meant for it
+leaves over the open network. It runs again when you turn it on, which pauses
+another one if needed, when an On Demand rule picks it again and it fits, or when
+you restart the VPN. Turning a tailnet off
+shuts it down completely and frees its memory.
 
 ## Diagnostics log
 

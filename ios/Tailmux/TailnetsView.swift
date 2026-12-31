@@ -65,7 +65,7 @@ struct TailnetRow: View {
                 .frame(width: 10, height: 10)
             VStack(alignment: .leading, spacing: 2) {
                 Text(t.name).font(.body.weight(.medium))
-                Text(detail).font(.caption).foregroundStyle(t.needsSignature || t.error != nil ? .orange : .secondary)
+                Text(detail).font(.caption).foregroundStyle(t.isPaused || t.needsSignature || t.error != nil ? .orange : .secondary)
                     .accessibilityIdentifier("state-\(t.name)")
             }
             Spacer()
@@ -80,6 +80,7 @@ struct TailnetRow: View {
     }
 
     private var detail: String {
+        if t.isPaused { return "Paused to save memory" }
         if !t.enabled { return "Off" }
         if t.needsSignature { return "Needs a Tailnet Lock signature" }
         if let e = t.error, !e.isEmpty { return e }
@@ -102,7 +103,7 @@ struct TailnetDetailView: View {
         List {
             if let t {
                 Section {
-                    LabeledContent("State", value: t.enabled ? (t.state ?? "Starting") : "Off")
+                    LabeledContent("State", value: t.isPaused ? "Paused" : t.enabled ? (t.state ?? "Starting") : "Off")
                     if let s = t.suffix, !s.isEmpty { LabeledContent("MagicDNS", value: s) }
                     ForEach(t.selfIps ?? [], id: \.self) { ip in
                         LabeledContent("This device", value: ip).textSelection(.enabled)
@@ -110,6 +111,14 @@ struct TailnetDetailView: View {
                     LabeledContent("Devices", value: "\(t.online) online, \(t.peers) total")
                     if let s = store.stats[name] {
                         LabeledContent("Connections", value: "\(s.conns)")
+                    }
+                }
+                if t.isPaused {
+                    Section {
+                        Button("Turn \(name) on again") { store.setEnabled(name, true) }
+                            .disabled(store.pending.contains(name))
+                    } footer: {
+                        Text("iOS ends a VPN that uses too much memory, so tailmux paused this tailnet to keep the others connected. If memory runs out again, tailmux pauses another one. Turning off a tailnet you don't need makes room.")
                     }
                 }
                 if let url = t.authUrl.flatMap(URL.init(string:)) {
