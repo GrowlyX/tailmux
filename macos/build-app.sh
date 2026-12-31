@@ -6,6 +6,7 @@
 #   SPARKLE_FEED_URL    where the app looks for updates (default: nowhere)
 #   SPARKLE_PUBLIC_KEY  the key that verifies those updates
 set -eu
+unset CDPATH # with it, cd may go elsewhere and print the path
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:-$here/build}
 version=${2:-0.0.0-dev}
