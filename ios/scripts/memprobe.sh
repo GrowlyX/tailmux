@@ -4,11 +4,12 @@
 # For comparing builds only: docs/ios-device-test.md has the test on an iPhone.
 # TAGS adds Go build tags, OUT keeps the binary and the lab's log.
 set -eu
+out=${OUT:-$(mktemp -d)}
+mkdir -p "$out"
+out=$(cd "$out" && pwd)
 cd "$(dirname "$0")/../.."
 peers=${1:-300}
 [ $# -gt 0 ] && shift
-out=${OUT:-$(mktemp -d)}
-mkdir -p "$out"
 sysroot=$(xcrun --sdk iphonesimulator --show-sdk-path)
 flags="-isysroot $sysroot -target arm64-apple-ios17.0-simulator"
 CGO_ENABLED=1 GOOS=ios GOARCH=arm64 CC=$(xcrun --sdk iphonesimulator -f clang) \
