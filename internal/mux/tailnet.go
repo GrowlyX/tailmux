@@ -40,6 +40,13 @@ type Tailnet struct {
 	started   bool       // tsnet cleans up its own failed Start
 	refreshMu sync.Mutex // serializes refresh so stale snapshots cannot overwrite newer state
 
+	// The devices are read again only when they may have changed: see
+	// refreshLocked.
+	watching   atomic.Bool // the IPN bus is connected
+	peersStale atomic.Bool // it said something since the devices were read
+	peersRead  time.Time   // when they were read; guarded by refreshMu
+	peerReads  int         // how often, for tests; guarded by refreshMu
+
 	mu      sync.Mutex
 	snap    Snapshot
 	state   string
@@ -149,6 +156,10 @@ func (t *Tailnet) start(ctx context.Context) error {
 	return nil
 }
 
+// peersEvery is how often refresh reads the devices when the IPN bus has
+// been quiet, in case a change to them ever comes without a message.
+const peersEvery = 30 * time.Second
+
 // watch refreshes the snapshot whenever the IPN bus says something
 // changed, and every few seconds regardless.
 func (t *Tailnet) watch(ctx context.Context) {
@@ -166,8 +177,13 @@ func (t *Tailnet) watch(ctx context.Context) {
 			for {
 				n, err := w.Next()
 				if err != nil {
+					t.watching.Store(false)
 					break
 				}
+				// Whatever it says, the devices may have changed. Before
+				// watching, so that a refresh in between reads them.
+				t.peersStale.Store(true)
+				t.watching.Store(true)
 				if n.BrowseToURL != nil && *n.BrowseToURL != "" {
 					t.logf("login required: %s", *n.BrowseToURL)
 				}
@@ -211,7 +227,7 @@ func (t *Tailnet) watch(ctx context.Context) {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	for {
-		t.refresh(ctx)
+		t.update(ctx, false)
 		select {
 		case <-ctx.Done():
 			return
@@ -222,27 +238,68 @@ func (t *Tailnet) watch(ctx context.Context) {
 	}
 }
 
-func (t *Tailnet) refresh(ctx context.Context) {
+// refresh reads the node's state again, devices included.
+func (t *Tailnet) refresh(ctx context.Context) { t.update(ctx, true) }
+
+// update is refresh that, without readPeers, reads the devices only if
+// they may have changed.
+func (t *Tailnet) update(ctx context.Context, readPeers bool) {
 	t.refreshMu.Lock()
-	changed := t.refreshLocked(ctx)
+	changed := t.refreshLocked(ctx, readPeers)
 	t.refreshMu.Unlock()
 	if changed && t.onChange != nil {
 		t.onChange()
 	}
 }
 
-func (t *Tailnet) refreshLocked(ctx context.Context) bool {
+// refreshLocked reads the node's state. The devices are most of it: for a
+// large tailnet the node writes megabytes of JSON to list them. So unless
+// readPeers asks, it keeps the devices it has while the IPN bus is
+// connected and quiet, the backend state is the one it knew, and they were
+// read less than peersEvery ago. The bus sends a message for every netmap,
+// for each device that joins, leaves or changes, and when one goes online
+// or offline.
+func (t *Tailnet) refreshLocked(ctx context.Context, readPeers bool) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	// Cleared before reading: a message that comes meanwhile counts for
+	// the next refresh.
+	stale := t.peersStale.Swap(false)
+	age := time.Since(t.peersRead)
+	readPeers = readPeers || stale || !t.watching.Load() || age < 0 || age >= peersEvery
 	t.mu.Lock()
-	peers := make([]Peer, 0, len(t.snap.Peers))
+	known, state := t.snap.Peers, t.state
 	t.mu.Unlock()
-	st, err := t.status(ctx, func(ps *peerStatus) { peers = append(peers, t.peer(ps)) })
+	var peers []Peer
+	read := func() (*nodeStatus, error) {
+		peers = make([]Peer, 0, len(known))
+		return t.status(ctx, func(ps *peerStatus) { peers = append(peers, t.peer(ps)) })
+	}
+	var st *nodeStatus
+	var err error
+	if readPeers {
+		st, err = read()
+	} else if st, err = t.status(ctx, nil); err == nil && st.BackendState != state {
+		// The state changed and the bus hasn't said so yet.
+		readPeers = true
+		st, err = read()
+	}
 	if err != nil {
+		if readPeers {
+			t.peersStale.Store(true)
+		}
 		t.mu.Lock()
 		t.err = err.Error()
 		t.mu.Unlock()
 		return false
+	}
+	if readPeers {
+		// The wall clock: the other one stops while the machine sleeps.
+		t.peersRead = time.Now().Round(0)
+		t.peerReads++
+		slices.SortFunc(peers, func(a, b Peer) int { return strings.Compare(a.FQDN, b.FQDN) })
+	} else {
+		peers = known // shared with the router: not to be changed
 	}
 	noteNoLogsFromControl()
 	snap := Snapshot{PeerOnly: t.cfg.PeerOnly, Name: t.cfg.Name, Priority: t.priority, Running: st.BackendState == ipn.Running.String() && t.Enabled()}
@@ -311,7 +368,6 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 		}
 	}
 
-	slices.SortFunc(snap.Peers, func(a, b Peer) int { return strings.Compare(a.FQDN, b.FQDN) })
 	slices.Sort(snap.SplitDNS)
 
 	t.mu.Lock()
