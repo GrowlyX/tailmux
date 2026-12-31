@@ -11,13 +11,6 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
-            Section {
-                LabeledContent("Tailnets live", value: store.mode == .phone ? "On this iPhone" : "On a Mac")
-                    .accessibilityIdentifier("mode")
-                LabeledContent("tailmux", value: store.offline == nil ? (store.status?.version ?? "…") : "Not reachable")
-                    .accessibilityIdentifier("daemon-state")
-            }
-
             if store.mode == .phone {
                 vpnSection
                 tailnetsSection
@@ -31,6 +24,7 @@ struct SettingsView: View {
                     if let error = phone.inAppError ?? store.offline {
                         Text(error).foregroundStyle(.secondary)
                     }
+                    version
                     Button("Refresh status") { Task { await store.refresh() } }
                 }
             } else {
@@ -47,7 +41,6 @@ struct SettingsView: View {
             }
         }
         .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
         .onAppear { address = store.address }
         .sheet(isPresented: $adding) { AddTailnetSheet() }
         .confirmationDialog("Set up tailmux again?", isPresented: $confirmReset, titleVisibility: .visible) {
@@ -60,20 +53,15 @@ struct SettingsView: View {
         }
     }
 
+    private var version: some View {
+        LabeledContent("tailmux version", value: store.offline == nil ? (store.status?.version ?? "…") : "Not reachable")
+            .accessibilityIdentifier("daemon-state")
+    }
+
     @ViewBuilder private var vpnSection: some View {
         Section {
             if phone.vpnInstalled {
-                Toggle(isOn: Binding(
-                    get: { phone.vpnStatus == .connected || phone.vpnStatus == .connecting || phone.vpnStatus == .reasserting },
-                    set: { $0 ? phone.connectVPN() : phone.disconnectVPN() }
-                )) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("VPN")
-                        Text(phone.where_).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                .accessibilityIdentifier("vpn-toggle")
-                .disabled(phone.savingRules)
+                VPNToggle()
                 NavigationLink {
                     DemandView(rules: phone.rules)
                 } label: {
@@ -144,6 +132,7 @@ struct SettingsView: View {
                 .accessibilityIdentifier("address")
             Button("Connect", action: save).accessibilityIdentifier("connect")
             if invalid { Text("That isn't an address.").foregroundStyle(.red) }
+            version
             if let tun = store.status?.tun {
                 LabeledContent("TUN", value: tun.interface)
             } else if store.status != nil {
@@ -159,5 +148,24 @@ struct SettingsView: View {
     private func save() {
         invalid = !store.setAddress(address)
         if !invalid { address = store.address }
+    }
+}
+
+/// Turns the phone's VPN on and off.
+struct VPNToggle: View {
+    @Environment(Phone.self) private var phone
+
+    var body: some View {
+        Toggle(isOn: Binding(
+            get: { phone.vpnOn },
+            set: { $0 ? phone.connectVPN() : phone.disconnectVPN() }
+        )) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("VPN")
+                SummaryLine()
+            }
+        }
+        .accessibilityIdentifier("vpn-toggle")
+        .disabled(phone.savingRules)
     }
 }
