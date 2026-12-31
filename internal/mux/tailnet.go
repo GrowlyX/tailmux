@@ -252,6 +252,13 @@ func (t *Tailnet) update(ctx context.Context, readPeers bool) {
 	}
 }
 
+// peersGate lets one tailnet at a time read its devices. While a node
+// answers, it holds every device's status three times: as structs, as JSON
+// and as indented JSON, about 5 MB for 1000 devices. Tailnets connect
+// together, so without the gate their reads coincided, and that sum was
+// the most memory the process ever used.
+var peersGate sync.Mutex
+
 // refreshLocked reads the node's state. The devices are most of it: for a
 // large tailnet the node writes megabytes of JSON to list them. So unless
 // readPeers asks, it keeps the devices it has while the IPN bus is
@@ -260,13 +267,16 @@ func (t *Tailnet) update(ctx context.Context, readPeers bool) {
 // for each device that joins, leaves or changes, and when one goes online
 // or offline.
 func (t *Tailnet) refreshLocked(ctx context.Context, readPeers bool) bool {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
 	// Cleared before reading: a message that comes meanwhile counts for
 	// the next refresh.
 	stale := t.peersStale.Swap(false)
 	age := time.Since(t.peersRead)
 	readPeers = readPeers || stale || !t.watching.Load() || age < 0 || age >= peersEvery
+	if readPeers {
+		peersGate.Lock() // before the timeout starts: waiting isn't the node being slow
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
 	t.mu.Lock()
 	known, state := t.snap.Peers, t.state
 	t.mu.Unlock()
@@ -279,10 +289,13 @@ func (t *Tailnet) refreshLocked(ctx context.Context, readPeers bool) bool {
 	var err error
 	if readPeers {
 		st, err = read()
+		peersGate.Unlock()
 	} else if st, err = t.status(ctx, nil); err == nil && st.BackendState != state {
 		// The state changed and the bus hasn't said so yet.
 		readPeers = true
+		peersGate.Lock()
 		st, err = read()
+		peersGate.Unlock()
 	}
 	if err != nil {
 		if readPeers {
