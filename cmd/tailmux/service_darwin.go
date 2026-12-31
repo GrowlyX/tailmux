@@ -160,6 +160,11 @@ func serviceInstall() error {
 	return nil
 }
 
+func serviceInstalled() bool {
+	_, err := os.Stat(daemonPlist(darwinLabel))
+	return err == nil
+}
+
 func daemonLoaded(label string) bool {
 	return exec.Command("launchctl", "print", "system/"+label).Run() == nil
 }

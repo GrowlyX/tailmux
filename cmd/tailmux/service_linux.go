@@ -87,8 +87,13 @@ func serviceUninstall() error {
 	return nil
 }
 
+func serviceInstalled() bool {
+	_, err := os.Stat(linuxUnit)
+	return err == nil
+}
+
 func serviceStatus() error {
-	if _, err := os.Stat(linuxUnit); err != nil {
+	if !serviceInstalled() {
 		fmt.Println("not installed")
 		return nil
 	}

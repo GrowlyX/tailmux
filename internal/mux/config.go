@@ -310,8 +310,15 @@ func (c *Config) Save(path string) error {
 		return err
 	}
 	uid, gid, owned := fileOwner(path)
+	b = append(b, '\n')
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+	err = os.WriteFile(tmp, b, 0o600)
+	if os.IsPermission(err) {
+		// The macOS service's config belongs to the user, but its directory
+		// to root, so only the file itself can be written.
+		return os.WriteFile(path, b, 0o600)
+	}
+	if err != nil {
 		return err
 	}
 	if owned {

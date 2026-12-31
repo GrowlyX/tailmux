@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -67,7 +68,8 @@ usage:
   tailmux version
 
 flags:
-  -config path   ($TAILMUX_CONFIG, else ~/.config/tailmux/config.json)
+  -config path   ($TAILMUX_CONFIG, else the installed service's, else
+                 ~/.config/tailmux/config.json)
 `
 
 func main() {
@@ -106,7 +108,13 @@ func main() {
 		fmt.Println("tailmux", version)
 		return
 	case "setup":
-		if err := setup.Run(*cfgPath); err != nil {
+		chosen := defaultConfig != "" || os.Getenv("TAILMUX_CONFIG") != ""
+		fs.Visit(func(f *flag.Flag) { chosen = chosen || f.Name == "config" })
+		path, err := setupConfigPath(*cfgPath, chosen)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := setup.Run(path); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -187,8 +195,8 @@ func openBar() error {
 }
 
 // configPath picks $TAILMUX_CONFIG, then the path baked in at build time
-// (Homebrew's etc/, shared by the CLI and the service), then
-// ~/.config/tailmux/config.json.
+// (Homebrew's etc/, shared by the CLI and the service), then the installed
+// service's, then ~/.config/tailmux/config.json.
 func configPath() string {
 	if p := os.Getenv("TAILMUX_CONFIG"); p != "" {
 		return p
@@ -198,14 +206,46 @@ func configPath() string {
 	}
 	home, _ := os.UserHomeDir()
 	user := filepath.Join(home, ".config", "tailmux", "config.json")
+	return pickConfig(user, systemConfigPath(), serviceInstalled())
+}
+
+// pickConfig chooses between the user's config and the service's. The
+// service was installed with a copy of the user's, which is out of date from
+// then on. On Linux only root can read the service's.
+func pickConfig(user, system string, installed bool) string {
+	if f, err := os.Open(system); err == nil {
+		f.Close()
+		if installed {
+			return system
+		}
+	}
 	if _, err := os.Stat(user); err == nil {
 		return user
 	}
 	// No personal config: use the system service's, if there is one.
-	if _, err := os.Stat(systemConfigPath()); err == nil {
-		return systemConfigPath()
+	if _, err := os.Stat(system); err == nil {
+		return system
 	}
 	return user
+}
+
+// setupConfigPath is the config `tailmux setup` edits. It fails when only
+// root can change it, before the user has filled anything in.
+func setupConfigPath(path string, chosen bool) (string, error) {
+	if !chosen && serviceInstalled() {
+		path = systemConfigPath()
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if os.IsPermission(err) {
+		if runtime.GOOS == "windows" {
+			return "", fmt.Errorf("%w; run `tailmux setup` as Administrator", err)
+		}
+		return "", fmt.Errorf("%w; run `sudo tailmux setup -config %s`", err, path)
+	}
+	if err == nil {
+		f.Close()
+	}
+	return path, nil
 }
 
 func startProxies(m *mux.Mux, cfg *mux.Config) error {
