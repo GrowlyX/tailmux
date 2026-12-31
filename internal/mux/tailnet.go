@@ -279,10 +279,15 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 			FQDN:   strings.TrimSuffix(ps.DNSName, "."),
 			IPs:    ps.TailscaleIPs,
 			Online: ps.Online,
+			OS:     ps.OS,
 		}
 		p.Name, _, _ = strings.Cut(p.FQDN, ".")
 		if p.Name == "" {
 			p.Name = strings.ToLower(ps.HostName)
+		}
+		// Mullvad's nodes don't report presence, and there are hundreds.
+		if !p.Online && !p.IsMullvad() {
+			p.LastSeen = ps.LastSeen
 		}
 		p.ID = string(ps.ID)
 		p.Exit = ps.ExitNodeOption

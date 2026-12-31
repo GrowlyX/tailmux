@@ -1,8 +1,10 @@
 package mux
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
+	"time"
 )
 
 func TestMullvadHiddenFromDevices(t *testing.T) {
@@ -35,6 +37,27 @@ func TestMullvadHiddenFromDevices(t *testing.T) {
 	for _, name := range []string{"nas", "us-nyc-1", "se-sto-1"} {
 		if !slices.Contains(exits, name) {
 			t.Errorf("ExitNodes() = %v, missing %s", exits, name)
+		}
+	}
+}
+
+func TestPeersReportOSAndLastSeen(t *testing.T) {
+	m := New(&Config{Tailnets: []TailnetConfig{{Name: "home"}}}, Options{})
+	m.Tailnet("home").snap = Snapshot{Name: "home", Running: true, Peers: []Peer{
+		{Name: "nas", FQDN: "nas.tail1.ts.net", Online: true, OS: "linux"},
+		{Name: "phone", FQDN: "phone.tail1.ts.net", OS: "iOS", LastSeen: time.Unix(1700000000, 5)},
+		{Name: "old", FQDN: "old.tail1.ts.net"},
+	}}
+	m.rebuild()
+
+	want := []string{
+		`{"tailnet":"home","name":"nas","alias":"nas.home","fqdn":"nas.tail1.ts.net","ips":null,"online":true,"os":"linux"}`,
+		`{"tailnet":"home","name":"phone","alias":"phone.home","fqdn":"phone.tail1.ts.net","ips":null,"online":false,"os":"iOS","last_seen":1700000000}`,
+		`{"tailnet":"home","name":"old","alias":"old.home","fqdn":"old.tail1.ts.net","ips":null,"online":false}`,
+	}
+	for i, p := range m.Peers() {
+		if got, _ := json.Marshal(p); i >= len(want) || string(got) != want[i] {
+			t.Errorf("peer %d = %s", i, got)
 		}
 	}
 }
