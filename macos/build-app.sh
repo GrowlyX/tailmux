@@ -9,6 +9,8 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:-$here/build}
 version=${2:-0.0.0-dev}
+mkdir -p "$out"
+out=$(cd "$out" && pwd) # the build changes directory
 
 app="$out/tailmux.app"
 rm -rf "$app"
