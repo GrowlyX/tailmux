@@ -23,14 +23,23 @@ func watchBinary(ctx context.Context, invoked string, restart func()) {
 		update.WatchExecutable(ctx, invoked, watchEvery, restart)
 		return
 	}
-	// The first look also finds an update from while the service was off.
-	for tried := ""; ; {
-		if st, err := os.Stat(appBinary); err == nil {
-			if now := fmt.Sprint(st.ModTime().UnixNano(), "|", st.Size()); now != tried {
-				tried = now
-				updated, err := updateServiceBinary(appBinary, serviceBinary)
-				if err != nil {
-					log.Printf("update: not using the binary in %s: %v", appPath, err)
+	followBinary(ctx, appBinary, serviceBinary, watchEvery, restart)
+}
+
+// followBinary updates dst whenever src changes, then calls restart. Its
+// first look also finds an update from while the service was off.
+func followBinary(ctx context.Context, src, dst string, every time.Duration, restart func()) {
+	done, logged := "", ""
+	for {
+		if st, err := os.Stat(src); err == nil {
+			if now := fmt.Sprint(st.ModTime().UnixNano(), "|", st.Size()); now != done {
+				updated, err := updateServiceBinary(src, dst)
+				if err == nil || errors.Is(err, errSignature) {
+					done = now // anything else, like a full disk, may pass
+				}
+				if err != nil && err.Error() != logged {
+					logged = err.Error()
+					log.Printf("update: not using %s: %v", src, err)
 				}
 				if updated {
 					restart()
@@ -41,10 +50,12 @@ func watchBinary(ctx context.Context, invoked string, restart func()) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(watchEvery):
+		case <-time.After(every):
 		}
 	}
 }
+
+var errSignature = errors.New("it is not signed like the running one; if you trust it, run `sudo tailmux service install`")
 
 // updateServiceBinary replaces the service's binary dst with the app's, src,
 // if that differs and is signed like dst. Without that check, whoever can
@@ -71,7 +82,10 @@ func updateServiceBinary(src, dst string) (bool, error) {
 		return false, fmt.Errorf("%s has no signature", dst)
 	}
 	if out, err := exec.Command("/usr/bin/codesign", "--verify", "--strict", "--test-requirement", "="+requirement, tmp).CombinedOutput(); err != nil {
-		return false, errors.New("it is not signed like the running one (" + string(bytes.TrimSpace(out)) + "); if you trust it, run `sudo tailmux service install`")
+		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) && exit.Exited() {
+			return false, fmt.Errorf("%w (%s)", errSignature, bytes.TrimSpace(out))
+		}
+		return false, fmt.Errorf("codesign: %w", err)
 	}
 	if err := os.Chmod(tmp, 0o755); err != nil {
 		return false, err

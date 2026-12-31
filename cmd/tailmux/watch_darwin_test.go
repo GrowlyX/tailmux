@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestUpdateServiceBinary(t *testing.T) {
@@ -72,5 +74,46 @@ func TestUpdateServiceBinary(t *testing.T) {
 				t.Errorf("left behind: %v", left)
 			}
 		})
+	}
+}
+
+func TestFollowBinaryRetries(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "app"), filepath.Join(dir, "service")
+	for path, options := range map[string]string{src: "runtime", dst: "library"} {
+		exe, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := copyFile(exe, path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := exec.Command("codesign", "--force", "--sign", "-", "--identifier", "tailmux", "--options", options,
+			"--requirements", `=designated => identifier "tailmux"`, path).CombinedOutput(); err != nil {
+			t.Fatalf("codesign: %s", out)
+		}
+	}
+	// The update can't be copied at first, and doesn't change when it can.
+	if err := os.Chmod(src, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := updateServiceBinary(src, dst); err == nil {
+		t.Skip("root can read everything")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	restarted := make(chan struct{})
+	go followBinary(ctx, src, dst, 20*time.Millisecond, func() { close(restarted) })
+	time.Sleep(200 * time.Millisecond)
+	if err := os.Chmod(src, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-restarted:
+	case <-ctx.Done():
+		t.Fatal("the update was not tried again")
+	}
+	if same, err := sameFile(src, dst); !same {
+		t.Errorf("not updated: %v", err)
 	}
 }
