@@ -38,6 +38,7 @@ type Tailnet struct {
 
 	startMu   sync.Mutex // serializes initialization and cleanup
 	started   bool       // tsnet cleans up its own failed Start
+	stopWatch context.CancelFunc
 	refreshMu sync.Mutex // serializes refresh so stale snapshots cannot overwrite newer state
 
 	mu      sync.Mutex
@@ -145,6 +146,7 @@ func (t *Tailnet) start(ctx context.Context) error {
 	if _, err := lc.EditPrefs(ctx, prefs); err != nil {
 		return fmt.Errorf("%s: set prefs: %w", t.cfg.Name, err)
 	}
+	ctx, t.stopWatch = context.WithCancel(ctx)
 	go t.watch(ctx)
 	return nil
 }
@@ -837,6 +839,9 @@ func (t *Tailnet) close() error {
 	defer t.startMu.Unlock()
 	if !t.started {
 		return nil
+	}
+	if t.stopWatch != nil {
+		t.stopWatch() // or it would keep the closed node in memory
 	}
 	return t.srv.Close()
 }
