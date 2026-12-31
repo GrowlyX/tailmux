@@ -30,6 +30,12 @@ struct FetchResult {
     var error: String?
 }
 
+/// The policies a tailnet's page can change, by their config key.
+enum PolicyKey: String {
+    case shieldsUp = "shields_up"
+    case peerOnly = "peer_only"
+}
+
 /// Polls the daemon once a second and holds what the screens show.
 @MainActor @Observable
 final class Store {
@@ -227,6 +233,17 @@ final class Store {
         do {
             try await api.send("DELETE", "tailnets/\(name)")
             Credentials.remove(ref)
+        } catch { actionError = error.localizedDescription }
+        await refresh()
+        await refreshSlow()
+    }
+
+    /// Changes a tailnet's saved policy. The tailnet reconnects.
+    func setPolicy(_ name: String, _ key: PolicyKey, _ on: Bool) async {
+        pending.insert(name)
+        defer { pending.remove(name) }
+        do {
+            try await api.send("PATCH", "tailnets/\(name)", json: [key.rawValue: on])
         } catch { actionError = error.localizedDescription }
         await refresh()
         await refreshSlow()

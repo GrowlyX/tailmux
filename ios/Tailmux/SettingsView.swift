@@ -101,18 +101,20 @@ struct SettingsView: View {
     @ViewBuilder private var tailnetsSection: some View {
         Section {
             ForEach(store.tailnets) { t in
-                HStack {
-                    Circle().fill(store.color(for: t.name)).frame(width: 8, height: 8)
-                    VStack(alignment: .leading) {
-                        Text(t.name)
-                        let policy = PhoneConfig.record(t.name)
-                        if !policy.isEmpty {
-                            Text([policy["shields_up"] as? Bool == true ? "Shields Up" : "Shields off",
-                                  policy["peer_only"] as? Bool == true ? "Peers only" : "Subnet routes allowed"]
-                                .joined(separator: " • "))
-                                .font(.caption).foregroundStyle(.secondary)
+                NavigationLink { TailnetDetailView(name: t.name) } label: {
+                    HStack {
+                        Circle().fill(store.color(for: t.name)).frame(width: 8, height: 8)
+                        VStack(alignment: .leading) {
+                            Text(t.name)
+                            let policy = PhoneConfig.record(t.name)
+                            if !policy.isEmpty {
+                                Text([policy["shields_up"] as? Bool == true ? "Shields Up" : "Shields off",
+                                      policy["peer_only"] as? Bool == true ? "Peers only" : "Subnet routes allowed"]
+                                    .joined(separator: " • "))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            if t.needsSignature { Text("Waiting for Tailnet Lock signature").font(.caption) }
                         }
-                        if t.needsSignature { Text("Waiting for Tailnet Lock signature").font(.caption) }
                     }
                 }
             }
@@ -130,7 +132,7 @@ struct SettingsView: View {
         } header: {
             Text("Tailnets")
         } footer: {
-            Text("Policies shown here are saved settings. Swipe to remove a tailnet and sign out.")
+            Text("Open a tailnet to change its policies. Swipe to remove it and sign out.")
         }
     }
 

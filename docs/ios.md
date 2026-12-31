@@ -54,8 +54,8 @@ a management or proxy listener. Reach limits previews to 4 KiB and dials
 through the tailnets, without a direct fallback.
 
 New tailnets default to Shields Up. Peers only ignores advertised subnets
-and remote DNS settings. Check saved policies in Settings. Existing
-tailnets keep their policies. Enrollment keys move to the shared Keychain
+and remote DNS settings. Change both later on the tailnet's page, which
+reconnects it without signing out. Existing tailnets keep their policies. Enrollment keys move to the shared Keychain
 on startup. Authorize the same App Group on both targets. Test adding a
 second network, restarting the VPN after unlock and deleting a network.
 Check that the config holds only Keychain references and that the old
