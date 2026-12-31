@@ -200,5 +200,3 @@ func serviceStatus() error {
 	}
 	return nil
 }
-
-func replaceFile(tmp, dst string) error { return os.Rename(tmp, dst) }
