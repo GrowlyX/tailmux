@@ -18,7 +18,6 @@ import (
 	"net/http"
 	"os"
 	"runtime"
-	"runtime/debug"
 	"runtime/pprof"
 	"time"
 
@@ -37,16 +36,14 @@ func main() {
 	config := flag.String("config", "", "config of the lab (TAILMUX_LAB)")
 	idle := flag.Duration("idle", 30*time.Second, "how long to idle before and after the downloads")
 	downloads := flag.Int("downloads", 3, "how many times to load 50 MB from each tailnet")
-	limit := flag.Int64("limit", 36, "Go memory limit in MB, as in PacketTunnelProvider")
-	gc := flag.Int("gc", 100, "GOGC percentage")
-	procs := flag.Int("procs", 0, "GOMAXPROCS (0 keeps the runtime default)")
+	limit := flag.Int64("limit", tunnelLimitMB, "Go memory limit in MiB")
+	gc := flag.Int("gc", tunnelGC, "GOGC percentage")
+	procs := flag.Int("procs", tunnelProcs, "GOMAXPROCS (0 keeps the runtime default)")
 	profile := flag.String("profile", "", "write <this>.heap and <this>.goroutine at the end")
 	flag.Parse()
 
 	openTunnel = func(int) (wgtun.Device, error) { return tuntest.NewChannelTUN().TUN(), nil }
-	runtime.GOMAXPROCS(*procs)
-	debug.SetGCPercent(*gc)
-	debug.SetMemoryLimit(*limit << 20)
+	tuneTunnel(*procs, *gc, *limit)
 	base, _ := phone.ReadMemory()
 	fmt.Println("start    ", base)
 	inst, err := start(*config, 0, func(tun.Settings) {})

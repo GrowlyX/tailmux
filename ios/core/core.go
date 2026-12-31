@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -59,6 +60,9 @@ func TailmuxStart(configPath *C.char, tunFD C.int, fn C.tailmux_settings_fn, fnC
 	if running != nil {
 		return C.CString("tailmux is already running")
 	}
+	if tunFD >= 0 {
+		tuneTunnel(tunnelProcs, tunnelGC, tunnelLimitMB)
+	}
 	inst, err := start(C.GoString(configPath), int(tunFD), func(s tun.Settings) {
 		b, _ := json.Marshal(s)
 		cs := C.CString(string(b))
@@ -98,12 +102,19 @@ func TailmuxFindTunnelFD() C.int {
 	return -1
 }
 
-// TailmuxSetMemoryLimit caps the Go heap, in bytes. Packet tunnels are
-// killed above about 50 MB.
-//
-//export TailmuxSetMemoryLimit
-func TailmuxSetMemoryLimit(bytes C.longlong) {
-	debug.SetMemoryLimit(int64(bytes))
+const (
+	// WireGuard starts three workers per Go processor per tailnet.
+	tunnelProcs = 2
+	// Collect early on small networks. A tight limit alone makes Go
+	// collect continuously once large peer maps fill the budget.
+	tunnelGC      = 30
+	tunnelLimitMB = 42
+)
+
+func tuneTunnel(procs, gc int, limitMB int64) {
+	runtime.GOMAXPROCS(procs)
+	debug.SetGCPercent(gc)
+	debug.SetMemoryLimit(limitMB << 20)
 }
 
 // openTunnel turns the packet tunnel's descriptor into a device. The memory
