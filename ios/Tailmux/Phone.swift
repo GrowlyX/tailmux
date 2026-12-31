@@ -102,6 +102,7 @@ final class Phone {
                     try await manager.saveToPreferences()
                     try await manager.loadFromPreferences()
                 }
+                watch() // the rules count again
                 if rules.paused == true { await setOnDemand(true) }
                 try manager.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)])
                 UserDefaults.standard.removeObject(forKey: "vpnPaused")
@@ -143,7 +144,9 @@ final class Phone {
             manager.protocolConfiguration = proto
             manager.onDemandRules = enabled && !paused ? next.vpnRules() : []
             manager.isOnDemandEnabled = enabled && !paused
-            if enabled, edited != nil { manager.isEnabled = true } // iOS skips the rules of a VPN that isn't selected
+            // iOS skips the rules of a VPN that isn't selected. Changing rules
+            // that were on already doesn't take over from another VPN.
+            if enabled, !rules.enabled { manager.isEnabled = true }
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
             watch()
