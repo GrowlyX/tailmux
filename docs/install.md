@@ -33,7 +33,9 @@ brew install --cask growlyx/tap/tailmux-app
 ```
 
 Then open tailmux and click **Start tailmux**. It uses the formula's config,
-so your tailnets and logins stay, and it removes the old `TailmuxBar.app`.
+so your tailnets and logins stay, and it removes the old `TailmuxBar.app`. It
+turns TUN mode on, also if the formula ran in proxy mode. To go back to proxy
+mode, turn it off after that.
 
 ## Homebrew formula (CLI and daemon; macOS, Linux)
 

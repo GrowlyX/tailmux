@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/GrowlyX/tailmux/internal/mux"
 )
 
 const (
@@ -74,6 +76,28 @@ func shareConfig(config string, uid int) error {
 	return os.Chown(config, uid, -1)
 }
 
+// takeOverConfig gets a config ready that may be older than the service: the
+// Homebrew formula's, which starts out in proxy mode. The first install turns
+// TUN mode on, as in a new config. Later ones leave that to the user. It
+// returns where the logins are: the config's own state_dir, else stateDir.
+func takeOverConfig(path, stateDir, home string, first bool) (string, error) {
+	c, err := mux.ReadConfig(path)
+	if err != nil {
+		return "", err
+	}
+	if first && !c.TUN.Enabled {
+		c.TUN.Enabled = true
+		if err := c.Save(path); err != nil {
+			return "", err
+		}
+		fmt.Printf("turned TUN mode on in %s\n", path)
+	}
+	if rest, ok := strings.CutPrefix(c.StateDir, "~/"); ok {
+		return filepath.Join(home, rest), nil
+	}
+	return cmpOr(c.StateDir, stateDir), nil
+}
+
 func launchDaemon(bin, config, stateDir string) string {
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -134,6 +158,11 @@ func serviceInstall() error {
 	if err := seedSystemConfig(config, stateDir, u.HomeDir); err != nil {
 		return err
 	}
+	plist := daemonPlist(darwinLabel)
+	_, err = os.Stat(plist)
+	if stateDir, err = takeOverConfig(config, stateDir, u.HomeDir, os.IsNotExist(err)); err != nil {
+		return err
+	}
 	if err := shareConfig(config, uid); err != nil {
 		return err
 	}
@@ -149,7 +178,6 @@ func serviceInstall() error {
 	if err := os.RemoveAll(formulaApp); err != nil {
 		return err
 	}
-	plist := daemonPlist(darwinLabel)
 	if err := os.WriteFile(plist, []byte(launchDaemon(bin, config, stateDir)), 0o644); err != nil {
 		return err
 	}
@@ -188,7 +216,7 @@ func serviceUninstall() error {
 	if err := removeDaemon(darwinLabel); err != nil {
 		return err
 	}
-	fmt.Printf("service removed; %s and %s are kept\n", systemConfigPath(), systemStateDir())
+	fmt.Printf("service removed; %s and the logins are kept\n", systemConfigPath())
 	return nil
 }
 
