@@ -28,6 +28,10 @@ func (p Policy) apply(c *TailnetConfig) {
 	}
 }
 
+// An ephemeral node signs out when it stops, so it can't be replaced on the
+// same login.
+var errEphemeral = errors.New("an ephemeral tailnet's policy can't change while tailmux runs: edit the config and restart")
+
 // SetPolicy changes a tailnet's policy now and saves it to the config. The
 // policy is built into the node, so this starts a new node on the same
 // login: the tailnet's open connections drop and it reconnects.
@@ -44,20 +48,29 @@ func (m *Mux) SetPolicy(name string, p Policy) (*Tailnet, error) {
 	}
 	cfg := old.cfg
 	p.apply(&cfg)
-	if cfg.ShieldsUp == old.cfg.ShieldsUp && cfg.PeerOnly == old.cfg.PeerOnly {
-		return old, nil
-	}
 	if err := cfg.checkInbound(); err != nil {
 		return nil, err
 	}
-	next, err := m.replaceNode(old, cfg)
-	if err != nil {
-		if next != nil {
-			if _, undo := m.replaceNode(next, old.cfg); undo != nil {
-				err = errors.Join(err, fmt.Errorf("going back: %w", undo))
-			}
+	// Save even when the node has the policy already: an earlier save may
+	// have failed.
+	next := old
+	if cfg.ShieldsUp != old.cfg.ShieldsUp || cfg.PeerOnly != old.cfg.PeerOnly {
+		if cfg.Ephemeral {
+			return nil, errEphemeral
 		}
-		return nil, err
+		var err error
+		if next, err = m.replaceNode(old, cfg); err != nil {
+			if next != nil {
+				if back, undo := m.replaceNode(next, old.cfg); undo != nil {
+					err = errors.Join(err, fmt.Errorf("going back: %w", undo))
+					if back != nil {
+						back.dropClaims()
+						m.rebuild()
+					}
+				}
+			}
+			return nil, err
+		}
 	}
 	if err := m.editConfig(func(c *Config) {
 		for i := range c.Tailnets {
@@ -78,6 +91,7 @@ func (m *Mux) replaceNode(old *Tailnet, cfg TailnetConfig) (*Tailnet, error) {
 	next.disabled.Store(!old.Enabled())
 	old.mu.Lock()
 	next.exitWant = old.exitWant
+	next.carryClaims(old)
 	old.mu.Unlock()
 
 	m.tmu.Lock()
@@ -99,18 +113,53 @@ func (m *Mux) replaceNode(old *Tailnet, cfg TailnetConfig) (*Tailnet, error) {
 	if e := m.ExitNode(); e != nil && e.Tailnet == cfg.Name {
 		m.exitConns.closeAll()
 	}
-	// With demand rules a node that is off isn't started until it's needed.
-	if ctx == nil || (m.demand != nil && !next.Enabled()) {
+	// Starting a node connects it, so one that is off waits until it's
+	// turned on.
+	if ctx == nil || !next.Enabled() {
 		return next, nil
 	}
 	if err := next.start(ctx); err != nil {
 		return next, err
 	}
-	if !next.Enabled() {
-		return next, next.setEnabled(ctx, false)
-	}
 	m.rebuild()
 	return next, nil
+}
+
+// carryClaims gives a new node the names and routes of the one it replaces,
+// like a node that is reconnecting: until it runs, connections fail instead
+// of going to another tailnet or the internet. old.mu is held.
+func (t *Tailnet) carryClaims(old *Tailnet) {
+	if !old.snap.active() || !t.Enabled() {
+		return
+	}
+	t.snap = old.snap
+	t.snap.Running, t.snap.Reconnecting, t.snap.PeerOnly = false, true, t.cfg.PeerOnly
+	if !t.cfg.PeerOnly {
+		t.splitRes, t.extraRecs = old.splitRes, old.extraRecs
+		return
+	}
+	t.snap.SplitDNS, t.snap.OverrideDNS = nil, false
+	t.snap.Peers = slices.Clone(t.snap.Peers)
+	for i := range t.snap.Peers {
+		t.snap.Peers[i].Routes = nil
+	}
+}
+
+// dropClaims is for a node that won't come up.
+func (t *Tailnet) dropClaims() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.snap, t.splitRes, t.extraRecs = Snapshot{}, nil, nil
+}
+
+// startIfOff starts a node that SetPolicy replaced while it was off.
+// Demand rules start their nodes themselves.
+func (m *Mux) startIfOff(t *Tailnet) error {
+	ctx := m.lifetime()
+	if ctx == nil || m.demand != nil || t.up.Load() {
+		return nil
+	}
+	return t.start(ctx)
 }
 
 func (m *Mux) serveSetPolicy(w http.ResponseWriter, r *http.Request) {
@@ -127,8 +176,11 @@ func (m *Mux) serveSetPolicy(w http.ResponseWriter, r *http.Request) {
 	t, err := m.SetPolicy(r.PathValue("name"), p)
 	if err != nil {
 		code := http.StatusInternalServerError
-		if errors.Is(err, os.ErrNotExist) {
+		switch {
+		case errors.Is(err, os.ErrNotExist):
 			code = http.StatusNotFound
+		case errors.Is(err, errEphemeral):
+			code = http.StatusConflict
 		}
 		http.Error(w, err.Error(), code)
 		return

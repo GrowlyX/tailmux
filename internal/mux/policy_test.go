@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"net"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"golang.org/x/net/dns/dnsmessage"
 	"tailscale.com/net/netns"
 
 	"github.com/GrowlyX/tailmux/internal/lab"
@@ -25,10 +28,10 @@ func TestSetPolicy(t *testing.T) {
 		t.Skip("starts a lab tailnet")
 	}
 	netns.SetEnabled(false)
-	defer netns.SetEnabled(true)
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	n := lab.NewTailnet(t, "home")
+	n.SplitDNS(t, ctx, "corp.internal", netip.MustParseAddr("203.0.113.200"))
 	other, _ := n.Node(t, ctx, "other")
 	n.Gateway(t, ctx, "198.51.100.0/24")
 
@@ -91,7 +94,37 @@ func TestSetPolicy(t *testing.T) {
 		return nil
 	})
 
-	set(Policy{ShieldsUp: &off, PeerOnly: &on})
+	// While the node is replaced its names and routes stay claimed, so
+	// nothing meant for this tailnet goes elsewhere.
+	inside := netip.MustParseAddr("198.51.100.3")
+	lab.Eventually(t, "split DNS", 30*time.Second, func() error {
+		if !m.Router().RouteName("db.corp.internal").OK() {
+			return errors.New("not claimed")
+		}
+		return nil
+	})
+	done := make(chan struct{})
+	var watch sync.WaitGroup
+	watch.Go(func() {
+		for {
+			select {
+			case <-done:
+				return
+			case <-time.After(time.Millisecond):
+			}
+			r := m.Router()
+			if !r.RouteName("db.corp.internal").OK() || !r.RouteName("other.home.example.ts.net").OK() || !r.RouteIP(inside).OK() {
+				t.Error("claims dropped while the node was replaced")
+				return
+			}
+		}
+	})
+	set(Policy{ShieldsUp: &off})
+	running()
+	close(done)
+	watch.Wait()
+
+	set(Policy{PeerOnly: &on})
 	if got := running(); got != ip {
 		t.Errorf("address changed from %s to %s: the login was lost", ip, got)
 	}
@@ -108,6 +141,24 @@ func TestSetPolicy(t *testing.T) {
 	if !m.get("home").cfg.PeerOnly {
 		t.Error("an absent field changed")
 	}
+
+	// While it's off, a change doesn't connect it. Turning it on does, with
+	// the same login and the new policy.
+	if err := m.SetEnabled(ctx, "home", false); err != nil {
+		t.Fatal(err)
+	}
+	set(Policy{ShieldsUp: &off})
+	if tn := m.get("home"); tn.up.Load() || tn.Enabled() {
+		t.Error("changing its policy started a tailnet that is off")
+	}
+	if err := m.SetEnabled(ctx, "home", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := running(); got != ip {
+		t.Errorf("address changed from %s to %s after turning it on", ip, got)
+	}
+	lab.Eventually(t, "incoming connections after turning it on", 30*time.Second, func() error { return reach(ip) })
+	set(Policy{ShieldsUp: &on})
 
 	saved, err := ReadConfig(path)
 	if err != nil {
@@ -135,9 +186,48 @@ func TestSetPolicyKeepsTailnetOff(t *testing.T) {
 	}
 }
 
+// A change that couldn't be saved is saved by asking again.
+func TestSetPolicySavesOnRetry(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	m := New(&Config{StateDir: t.TempDir(), Tailnets: []TailnetConfig{{Name: "home", State: "home"}}}, Options{MemStore: true})
+	m.ConfigPath = path
+	os.Mkdir(path, 0o700) // a config that can't be read or replaced
+	on := true
+	if _, err := m.SetPolicy("home", Policy{ShieldsUp: &on}); err == nil {
+		t.Fatal("saved to a directory")
+	}
+	os.Remove(path)
+	os.WriteFile(path, []byte(`{"tailnets":[{"name":"home","state":"home"}]}`), 0o600)
+	if _, err := m.SetPolicy("home", Policy{ShieldsUp: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := ReadConfig(path); err != nil || !saved.Tailnets[0].ShieldsUp {
+		t.Errorf("not saved on retry: %+v, %v", saved, err)
+	}
+}
+
+// Names can reach a tailnet whose node hasn't started yet.
+func TestUseBeforeStart(t *testing.T) {
+	m := New(&Config{StateDir: t.TempDir(), Tailnets: []TailnetConfig{{Name: "home"}}}, Options{MemStore: true})
+	tn := m.get("home")
+	if _, err := m.Resolve(t.Context(), "db.home"); err == nil {
+		t.Error("resolved a name")
+	}
+	if _, err := tn.Dial(t.Context(), "tcp", "100.64.0.1:80"); err == nil || tn.srv.Sys() != nil {
+		t.Errorf("Dial started the node: %v", err)
+	}
+	if _, err := tn.QueryDNS(t.Context(), "db.home", dnsmessage.TypeTXT); err == nil {
+		t.Error("answered a query")
+	}
+	if err := tn.Ping(t.Context(), netip.MustParseAddr("100.64.0.1")); err == nil {
+		t.Error("pinged")
+	}
+}
+
 func TestSetPolicyAPI(t *testing.T) {
 	m := New(&Config{StateDir: t.TempDir(), Tailnets: []TailnetConfig{
 		{Name: "home"}, {Name: "served", Serve: []ServeEntry{{Port: 3773, TCP: "3773"}}},
+		{Name: "passing", Ephemeral: true},
 	}}, Options{MemStore: true})
 	for _, tn := range m.list() {
 		tn.disabled.Store(true)
@@ -151,6 +241,7 @@ func TestSetPolicyAPI(t *testing.T) {
 		{"home", `{"auth_key":"x"}`, "1", 400},
 		{"gone", `{"shields_up":true}`, "1", 404},
 		{"served", `{"shields_up":true}`, "1", 500},
+		{"passing", `{"shields_up":true}`, "1", 409},
 	} {
 		r := httptest.NewRequest("PATCH", "/tailnets/"+c.name, strings.NewReader(c.body))
 		if c.header != "" {
