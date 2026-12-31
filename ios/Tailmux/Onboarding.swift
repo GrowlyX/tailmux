@@ -417,6 +417,10 @@ private struct SignInStep: View {
                 .disabled(store.status == nil)
                 .accessibilityIdentifier("add-another")
             }
+            if phone.vpnInstalled, let e = phone.vpnError {
+                Text("The VPN didn't start: \(e)").font(.callout).foregroundStyle(.red)
+                    .accessibilityIdentifier("vpn-stopped")
+            }
             if let e = phone.inAppError { Text(e).font(.callout).foregroundStyle(.red) }
         } footer: {
             PrimaryButton(title: store.runningCount > 0 ? "Done" : "Finish later", id: "finish", action: finish)
