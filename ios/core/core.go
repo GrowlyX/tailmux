@@ -31,8 +31,6 @@ import (
 	"github.com/GrowlyX/tailmux/internal/tun"
 )
 
-func main() {}
-
 type instance struct {
 	workers sync.WaitGroup
 
@@ -108,6 +106,25 @@ func TailmuxSetMemoryLimit(bytes C.longlong) {
 	debug.SetMemoryLimit(int64(bytes))
 }
 
+// openTunnel turns the packet tunnel's descriptor into a device. The memory
+// probe has none and replaces it.
+var openTunnel = func(fd int) (wgtun.Device, error) {
+	// The provider owns the original descriptor for its whole lifetime.
+	owned, err := unix.Dup(fd)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(owned), "utun")
+	// No MTU: iOS refuses to let an app set it. It comes with the
+	// tunnel's network settings instead.
+	dev, err := wgtun.CreateTUNFromFile(file, 0)
+	if err != nil {
+		file.Close()
+		return nil, fmt.Errorf("packet tunnel: %w", err)
+	}
+	return dev, nil
+}
+
 func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err error) {
 	cfg, err := mux.LoadConfig(path)
 	if err != nil {
@@ -138,18 +155,9 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 	ctx, cancel := context.WithCancel(context.Background())
 	inst.ctx, inst.cancel = ctx, cancel
 	if fd >= 0 {
-		// The provider owns the original descriptor for its whole lifetime.
-		owned, err := unix.Dup(fd)
+		dev, err := openTunnel(fd)
 		if err != nil {
 			return nil, err
-		}
-		file := os.NewFile(uintptr(owned), "utun")
-		// No MTU: iOS refuses to let an app set it. It comes with the
-		// tunnel's network settings instead.
-		dev, err := wgtun.CreateTUNFromFile(file, 0)
-		if err != nil {
-			file.Close()
-			return nil, fmt.Errorf("packet tunnel: %w", err)
 		}
 		sys, err := tun.StartOn(ctx, m, cfg, dev, apply)
 		if err != nil {
