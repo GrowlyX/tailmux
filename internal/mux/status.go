@@ -49,6 +49,9 @@ func (t *Tailnet) status(ctx context.Context, peer func(*peerStatus)) (*nodeStat
 	if err != nil {
 		return nil, err
 	}
+	// The devices fill the in-memory connection's buffer, 256 KB, and the
+	// client would keep the idle connection, buffer and all, for good.
+	req.Close = peer != nil
 	res, err := t.lc.DoLocalRequest(req)
 	if err != nil {
 		return nil, err
