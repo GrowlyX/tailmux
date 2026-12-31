@@ -89,9 +89,9 @@ and stops with the reason iOS gave, network changes, failed settings,
 connections and errors. It is still there after iOS ended the VPN, and you
 can share it as a text file or clear it.
 
-While tailmux runs, the log also records its memory use when that changes by
-2 MB, on a new peak and every five minutes. Settings > Diagnostics shows the
-current numbers.
+While tailmux runs, the log also records its memory use: on a new peak, after a
+change of 2 MB (at most once a minute), and every five minutes. Settings >
+Diagnostics shows the current numbers.
 
 The log is two files of at most 256 KB in the app group, and leaves the
 phone only when you share it. The core takes out login links, auth keys
