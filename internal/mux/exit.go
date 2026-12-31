@@ -205,7 +205,7 @@ type ExitNodeInfo struct {
 // country and city.
 func (m *Mux) ExitNodes() []ExitNodeInfo {
 	cur := m.ExitNode()
-	var out []ExitNodeInfo
+	out := []ExitNodeInfo{}
 	for _, t := range m.list() {
 		snap := t.Snapshot()
 		if !snap.active() {
