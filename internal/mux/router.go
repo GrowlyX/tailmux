@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Snapshot is a point-in-time view of one tailnet, derived from the
@@ -33,6 +34,9 @@ type Peer struct {
 	IPs    []netip.Addr
 	Routes []netip.Prefix // advertised subnet routes (primary only, no exit routes)
 	Online bool
+
+	OS       string    // as the device reports it: "linux", "macOS", "iOS"…
+	LastSeen time.Time // for a device that's offline, if the control server says
 
 	ID       string   // stable node ID
 	Exit     bool     // offers itself as an exit node (and is approved)

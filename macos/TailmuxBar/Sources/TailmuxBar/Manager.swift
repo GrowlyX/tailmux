@@ -30,6 +30,12 @@ final class Manager: ObservableObject {
     @Published var config: ConfigView?
     @Published var logs: [String] = []
     @Published var query = ""
+    /// The tailnet the Devices page is narrowed to.
+    @Published var deviceTailnet: String?
+    /// Tailnets whose offline devices are unfolded on the Devices page.
+    @Published var offlineShown: Set<String> = []
+    /// What was just copied, for the green check beside it.
+    @Published var copied: String?
     @Published var busy = false
     @Published var message: String?
     @Published var error: String?
@@ -37,9 +43,8 @@ final class Manager: ObservableObject {
 
     // Exit node page.
     @Published var exitQuery = ""
-    // Countries the user opened or closed; the one with the selected
-    // node starts open.
-    @Published var toggled: Set<String> = []
+    /// The choice being applied: a node's key, or "" for none.
+    @Published var exitPicking: String?
 
     // Add-tailnet sheet.
     @Published var showAdd = false
@@ -156,10 +161,18 @@ final class Manager: ObservableObject {
     }
 
     func setExitNode(_ node: ExitNodeInfo?) {
-        let done = node.map { "Exit node: \($0.name). Applied now." } ?? "Exit node off."
-        run(done) {
-            try await self.api.setExitNode(tailnet: node?.tailnet, node: node?.spec)
-            await self.store.refreshExitNodes()
+        guard exitPicking == nil else { return }
+        exitPicking = node?.key ?? ""
+        error = nil
+        Task {
+            do {
+                try await api.setExitNode(tailnet: node?.tailnet, node: node?.spec)
+            } catch {
+                self.error = error.localizedDescription
+            }
+            await store.refresh()
+            await store.refreshExitNodes()
+            exitPicking = nil
         }
     }
 
@@ -201,7 +214,11 @@ final class Manager: ObservableObject {
     func copy(_ s: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
-        message = "Copied to clipboard."
+        copied = s
+        Task {
+            try? await Task.sleep(nanoseconds: 1_400_000_000)
+            if copied == s { copied = nil }
+        }
     }
 }
 
@@ -214,6 +231,13 @@ final class MainWindowController {
     private var window: NSWindow?
     private var manager: Manager?
 
+    /// The height of a row at the top of the window that has the window
+    /// buttons at its center. The title bar itself can be taller (macOS 27).
+    var buttonRowHeight: CGFloat? {
+        guard let window, let button = window.standardWindowButton(.closeButton), button.window == window else { return nil }
+        return 2 * (window.frame.height - button.convert(button.bounds, to: nil).midY)
+    }
+
     func show(store: Store, page: Page? = nil) {
         if window == nil {
             let m = Manager(store: store)
@@ -225,8 +249,8 @@ final class MainWindowController {
             w.title = "tailmux"
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
-            // An empty toolbar makes macOS size the title bar and center the
-            // window buttons in it. The SwiftUI toolbar row then matches it.
+            // An empty toolbar makes macOS move the window buttons down into
+            // a taller title bar. The SwiftUI toolbar row centers on them.
             w.toolbar = NSToolbar(identifier: Self.toolbarID)
             w.toolbarStyle = .unified
             w.isReleasedWhenClosed = false

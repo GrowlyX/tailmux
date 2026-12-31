@@ -436,10 +436,12 @@ final class ActionItem: NSMenuItem {
 struct Sparkline: View {
     var values: [Double]
     var color: Color
+    /// The least the full height stands for, so idle chatter stays flat.
+    var floor: Double = 1
 
     var body: some View {
         GeometryReader { geo in
-            let peak = max(values.max() ?? 0, 1)
+            let peak = max(values.max() ?? 0, floor)
             Path { p in
                 guard values.count > 1 else { return }
                 for (i, v) in values.enumerated() {
