@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"testing"
 	"time"
 
@@ -104,9 +105,29 @@ func TestOverrideLocalDNS(t *testing.T) {
 	if got := txt("printer.home.arpa."); got != lanTXT {
 		t.Errorf("local name's TXT %q, want the local nameserver's", got)
 	}
+	// They keep the IPv6 addresses that stay there, even where others are
+	// left out.
+	aaaa := func() (ips []netip.Addr) {
+		for _, a := range answersOf(t, e, "printer.home.arpa.", dnsmessage.TypeAAAA) {
+			ips = append(ips, netip.AddrFrom16(a.Body.(*dnsmessage.AAAAResource).AAAA))
+		}
+		slices.SortFunc(ips, netip.Addr.Compare)
+		return ips
+	}
+	if got := aaaa(); !slices.Equal(got, lanIPv6) {
+		t.Errorf("local name's AAAA %v with IPv6 carried, want %v", got, lanIPv6)
+	}
+	noV6 = true
+	if got := aaaa(); !slices.Equal(got, lanIPv6[1:]) {
+		t.Errorf("local name's AAAA %v with IPv6 not carried, want only %v", got, lanIPv6[1:])
+	}
 }
 
-// serveTXT answers every query on a local UDP port with one TXT record.
+// lanIPv6 is an address that can leave the local network and one that can't.
+var lanIPv6 = []netip.Addr{netip.MustParseAddr("2001:db8::5"), netip.MustParseAddr("fd12::5")}
+
+// serveTXT answers every query on a local UDP port with one TXT record, or
+// with lanIPv6 when it asks for AAAA.
 func serveTXT(t *testing.T, txt string) netip.AddrPort {
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
 	if err != nil {
@@ -130,7 +151,14 @@ func serveTXT(t *testing.T, txt string) netip.AddrPort {
 			b.StartQuestions()
 			b.Question(q)
 			b.StartAnswers()
-			b.TXTResource(dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET}, dnsmessage.TXTResource{TXT: []string{txt}})
+			rh := dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: 60}
+			if q.Type == dnsmessage.TypeAAAA {
+				for _, ip := range lanIPv6 {
+					b.AAAAResource(rh, dnsmessage.AAAAResource{AAAA: ip.As16()})
+				}
+			} else {
+				b.TXTResource(rh, dnsmessage.TXTResource{TXT: []string{txt}})
+			}
 			out, _ := b.Finish()
 			pc.WriteTo(out, addr)
 		}

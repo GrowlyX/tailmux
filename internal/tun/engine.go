@@ -551,7 +551,8 @@ func (e *Engine) answerDNS(query []byte, network string) []byte {
 		rh.RCode = dnsmessage.RCodeSuccess
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if hidesIPv6(q.Type) && e.noIPv6 != nil && e.noIPv6() {
+		noV6 := e.noIPv6 != nil && e.noIPv6()
+		if noV6 && hidesIPv6(q.Type) && (q.Type != dnsmessage.TypeAAAA || !mux.IsLocalName(name)) {
 			// An empty answer, not NXDOMAIN: the name's A records stand.
 		} else if q.Type == dnsmessage.TypeA || q.Type == dnsmessage.TypeAAAA {
 			tgt, err := e.m.Resolve(ctx, name)
@@ -562,6 +563,11 @@ func (e *Engine) answerDNS(query []byte, network string) []byte {
 				rh.RCode = dnsmessage.RCodeServerFailure
 			default:
 				answers = tgt.IPs
+				if noV6 && q.Type == dnsmessage.TypeAAAA {
+					// A name of the local network keeps the addresses there,
+					// which don't leave it.
+					answers = slices.DeleteFunc(slices.Clone(answers), func(ip netip.Addr) bool { return ip.Is6() && !onLink(ip) })
+				}
 			}
 		} else if resp, err := e.queryUnclaimed(ctx, query, network, q); err == nil {
 			if network == "tcp" || len(resp) <= maxUDPDNS {
@@ -634,6 +640,22 @@ func (e *Engine) addrsFor(name, tailnet string, ips []netip.Addr) ([]netip.Addr,
 		}
 	}
 	return []netip.Addr{e.fake.For(name)}, 60
+}
+
+// onLink reports whether ip is on a network this machine is directly
+// connected to, or can't be on the internet at all.
+func onLink(ip netip.Addr) bool {
+	if ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLoopback() {
+		return true
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(addrs, func(a net.Addr) bool {
+		n, ok := a.(*net.IPNet)
+		return ok && n.Contains(ip.AsSlice())
+	})
 }
 
 // hidesIPv6 reports whether answers of type t can carry IPv6 addresses
