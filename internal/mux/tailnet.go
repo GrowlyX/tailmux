@@ -234,7 +234,10 @@ func (t *Tailnet) refresh(ctx context.Context) {
 func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	st, err := t.lc.Status(ctx)
+	t.mu.Lock()
+	peers := make([]Peer, 0, len(t.snap.Peers))
+	t.mu.Unlock()
+	st, err := t.status(ctx, func(ps *peerStatus) { peers = append(peers, t.peer(ps)) })
 	if err != nil {
 		t.mu.Lock()
 		t.err = err.Error()
@@ -269,29 +272,8 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 	if st.CurrentTailnet != nil {
 		snap.Suffix = strings.Trim(st.CurrentTailnet.MagicDNSSuffix, ".")
 	}
-	for _, ps := range st.Peer {
-		p := Peer{
-			FQDN:   strings.TrimSuffix(ps.DNSName, "."),
-			IPs:    ps.TailscaleIPs,
-			Online: ps.Online,
-		}
-		p.Name, _, _ = strings.Cut(p.FQDN, ".")
-		if p.Name == "" {
-			p.Name = strings.ToLower(ps.HostName)
-		}
-		p.ID = string(ps.ID)
-		p.Exit = ps.ExitNodeOption
-		if l := ps.Location; l != nil {
-			p.Location = Location{Country: l.Country, CountryCode: l.CountryCode, City: l.City, CityCode: l.CityCode, Priority: l.Priority}
-		}
-		if !t.cfg.PeerOnly && ps.PrimaryRoutes != nil {
-			for _, r := range ps.PrimaryRoutes.All() {
-				if r.Bits() > 0 { // skip exit-node default routes
-					p.Routes = append(p.Routes, r)
-				}
-			}
-		}
-		snap.Peers = append(snap.Peers, p)
+	if len(peers) > 0 {
+		snap.Peers = peers
 	}
 	splitRes := map[string][]netip.AddrPort{}
 	extraRecs := map[string][]netip.Addr{}
@@ -366,6 +348,32 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 		t.syncServe(ctx, strings.TrimSuffix(st.Self.DNSName, "."))
 	}
 	return changed
+}
+
+// peer is one device of the status as the router sees it.
+func (t *Tailnet) peer(ps *peerStatus) Peer {
+	p := Peer{
+		FQDN:   strings.TrimSuffix(ps.DNSName, "."),
+		IPs:    ps.TailscaleIPs,
+		Online: ps.Online,
+		ID:     ps.ID,
+		Exit:   ps.ExitNodeOption,
+	}
+	p.Name, _, _ = strings.Cut(p.FQDN, ".")
+	if p.Name == "" {
+		p.Name = strings.ToLower(ps.HostName)
+	}
+	if l := ps.Location; l != nil {
+		p.Location = Location{Country: l.Country, CountryCode: l.CountryCode, City: l.City, CityCode: l.CityCode, Priority: l.Priority}
+	}
+	if !t.cfg.PeerOnly {
+		for _, r := range ps.PrimaryRoutes {
+			if r.Bits() > 0 { // skip exit-node default routes
+				p.Routes = append(p.Routes, r)
+			}
+		}
+	}
+	return p
 }
 
 // syncExitNode points the node's exit node preference at exitWant (or
