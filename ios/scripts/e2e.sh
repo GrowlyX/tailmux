@@ -19,7 +19,7 @@ url() { python3 -c 'import json,sys; print({t["name"]: t["control_url"] for t in
 alpha=$(url alpha)
 bravo=$(url bravo)
 
-[ -d build/TailmuxCore.xcframework ] || scripts/build-core.sh
+scripts/build-core.sh # always: the tests are about this checkout, and it is quick when nothing changed
 xcodegen generate -q
 udid=$(xcrun simctl list devices available | grep -F "$device (" | head -1 | grep -oE '[0-9A-F-]{36}')
 xcrun simctl boot "$udid" 2>/dev/null || true
