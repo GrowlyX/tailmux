@@ -321,6 +321,11 @@ func TestForwardDNS(t *testing.T) {
 	}
 
 	check("no upstreams", e.answerDNS(query(), "udp"), dnsmessage.RCodeNameError, false)
+	e.retryUnclaimed = true
+	late := e.answerDNS(query(), "udp")
+	check("the OS is still switching", late, dnsmessage.RCodeServerFailure, false)
+	checkShortNegativeTTL(t, late)
+	e.retryUnclaimed = false
 	e.upstreams = func() []netip.AddrPort { return ups }
 	start := time.Now()
 	check("udp", e.answerDNS(query(), "udp"), dnsmessage.RCodeSuccess, true)
