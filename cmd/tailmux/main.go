@@ -348,7 +348,10 @@ func status(cfg *mux.Config) error {
 	if t, ok := s.TUN.(map[string]any); ok {
 		fmt.Printf("\ntun: %v, fake IPs %v, OS DNS %v", t["interface"], t["fake_range"], t["dns"])
 		if s.ExitNode != nil {
-			fmt.Printf(", exit routes %v, exit IPv6 %v", t["exit_routes"], t["exit_ipv6"])
+			fmt.Printf(", exit routes %v", t["exit_routes"])
+			if v6, ok := t["exit_ipv6"]; ok { // older daemons don't say
+				fmt.Printf(", exit IPv6 %v", v6)
+			}
 		}
 		fmt.Println()
 	}
