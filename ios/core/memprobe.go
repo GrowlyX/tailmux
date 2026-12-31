@@ -24,6 +24,7 @@ import (
 
 	wgtun "github.com/tailscale/wireguard-go/tun"
 	"github.com/tailscale/wireguard-go/tun/tuntest"
+	"golang.org/x/sys/unix"
 
 	"github.com/GrowlyX/tailmux/internal/tun"
 	"github.com/GrowlyX/tailmux/ios/core/internal/phone"
@@ -37,10 +38,14 @@ func main() {
 	idle := flag.Duration("idle", 30*time.Second, "how long to idle before and after the downloads")
 	downloads := flag.Int("downloads", 3, "how many times to load 50 MB from each tailnet")
 	limit := flag.Int64("limit", 36, "Go memory limit in MB, as in PacketTunnelProvider")
+	gc := flag.Int("gc", 100, "GOGC percentage")
+	procs := flag.Int("procs", 0, "GOMAXPROCS (0 keeps the runtime default)")
 	profile := flag.String("profile", "", "write <this>.heap and <this>.goroutine at the end")
 	flag.Parse()
 
 	openTunnel = func(int) (wgtun.Device, error) { return tuntest.NewChannelTUN().TUN(), nil }
+	runtime.GOMAXPROCS(*procs)
+	debug.SetGCPercent(*gc)
 	debug.SetMemoryLimit(*limit << 20)
 	base, _ := phone.ReadMemory()
 	fmt.Println("start    ", base)
@@ -65,11 +70,14 @@ func main() {
 	}
 	say("connected")
 	average("idle     ", *idle)
+	reportCPU()
 
 	c := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, _, err := inst.m.Dial(ctx, network, addr)
 		return conn, err
 	}}}
+	var downloaded int64
+	started := time.Now()
 	for range *downloads {
 		for _, t := range inst.m.Status().Tailnets {
 			resp, err := c.Get("http://web." + t.Name + "/?bytes=50000000")
@@ -81,11 +89,16 @@ func main() {
 			if err != nil || n != 50_000_000 {
 				log.Fatalf("%s: %d bytes, %v", t.Name, n, err)
 			}
+			downloaded += n
 		}
+	}
+	if downloaded > 0 {
+		fmt.Printf("downloads: %.1f MB/s\n", float64(downloaded)/1e6/time.Since(started).Seconds())
 	}
 	c.CloseIdleConnections()
 	say("loaded   ")
 	average("idle     ", *idle)
+	reportCPU()
 
 	if *profile != "" {
 		runtime.GC()
@@ -104,6 +117,18 @@ func main() {
 			float64(m.HeapInuse)/mb, float64(m.HeapIdle)/mb, float64(m.HeapReleased)/mb, float64(m.StackSys)/mb,
 			float64(m.MSpanSys+m.MCacheSys+m.BuckHashSys+m.GCSys+m.OtherSys)/mb, m.NumGC)
 	}
+}
+
+// Measure the probe itself, excluding the lab, simctl and profile collection.
+func reportCPU() {
+	var usage unix.Rusage
+	if err := unix.Getrusage(unix.RUSAGE_SELF, &usage); err != nil {
+		log.Fatal(err)
+	}
+	var m runtime.MemStats
+	runtime.ReadMemStats(&m)
+	fmt.Printf("cpu so far: %.2f s user, %.2f s system, %d collections\n",
+		time.Duration(usage.Utime.Nano()).Seconds(), time.Duration(usage.Stime.Nano()).Seconds(), m.NumGC)
 }
 
 // average reads the memory every half second for d and prints the mean of
