@@ -567,7 +567,7 @@ func (t *Tailnet) setExitNode(ctx context.Context, spec string) {
 	t.mu.Lock()
 	t.exitWant = spec
 	t.mu.Unlock()
-	if t.lc != nil {
+	if _, err := t.client(); err == nil {
 		t.refresh(ctx)
 	}
 }
