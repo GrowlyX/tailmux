@@ -105,7 +105,7 @@ func TestStartInTurn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cfg.StateDir, "disabled.json"), []byte(`["last"]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	m := New(cfg, Options{MemStore: true, Room: func() bool { return true }})
+	m := New(cfg, Options{MemStore: true, Room: roomFunc(func(bool) bool { return true })})
 	defer m.Close()
 	started := make(chan error, 1)
 	begun := time.Now()

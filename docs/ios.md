@@ -79,8 +79,8 @@ on by hand while others remain. The app shows it as **Paused to save memory**.
 If it was running, its names and routes stay reserved, so nothing meant for it
 leaves over the open network. It runs again when you turn it on, which pauses
 another one if needed, when an On Demand rule picks it again and it fits, or when
-you restart the VPN. Turning a tailnet off
-shuts it down completely and frees its memory.
+you restart the VPN. Turning a tailnet off shuts it down completely, and its
+memory comes free within a few seconds.
 
 ## Diagnostics log
 

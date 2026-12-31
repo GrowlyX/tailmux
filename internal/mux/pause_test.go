@@ -35,7 +35,7 @@ func TestPauseOne(t *testing.T) {
 			if err := cfg.Normalize(); err != nil {
 				t.Fatal(err)
 			}
-			m := New(cfg, Options{Room: func() bool { return true }})
+			m := New(cfg, Options{Room: roomFunc(func(bool) bool { return true })})
 			defer m.Close()
 			if demand {
 				if err := m.ConfigureDemand(Demand{Domains: map[string]string{nets["three"].Domain: "three"}}); err != nil {
@@ -160,6 +160,11 @@ func TestPauseOne(t *testing.T) {
 	}
 }
 
+type roomFunc func(last bool) bool
+
+func (f roomFunc) More(last bool) bool { return f(last) }
+func (f roomFunc) Connected()          {}
+
 func TestPauseWithoutRoom(t *testing.T) {
 	if testing.Short() {
 		t.Skip("starts lab tailnets")
@@ -176,8 +181,8 @@ func TestPauseWithoutRoom(t *testing.T) {
 	}
 	var m *Mux
 	var asked []string // what ran each time
-	full := false
-	m = New(cfg, Options{MemStore: true, Room: func() bool {
+	full, tight := false, false
+	m = New(cfg, Options{MemStore: true, Room: roomFunc(func(last bool) bool {
 		var up []string
 		for _, t := range m.list() {
 			if t.Snapshot().Running {
@@ -185,8 +190,8 @@ func TestPauseWithoutRoom(t *testing.T) {
 			}
 		}
 		asked = append(asked, strings.Join(up, " "))
-		return len(up) < 2 && !full
-	}})
+		return len(up) < 2 && (!full || last && tight)
+	})})
 	defer m.Close()
 	if err := m.ConfigureDemand(Demand{Selected: []string{"one", "two"}}); err != nil {
 		t.Fatal(err)
@@ -195,7 +200,7 @@ func TestPauseWithoutRoom(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The exit node's tailnet goes first, and each waits for the last.
-	if got := strings.Join(asked, ", "); got != "three, one three" {
+	if got := strings.Join(asked, ", "); got != ", three, one three" {
 		t.Errorf("asked with these running: %s", got)
 	}
 	check := func(want map[string]string) {
@@ -244,7 +249,15 @@ func TestPauseWithoutRoom(t *testing.T) {
 		t.Errorf("turned on without room: %v", err)
 	}
 	check(map[string]string{"two": "off", "three": "on"})
-	full = false
+	tight = true // little is left, but nothing else can make way
+	if err := m.SetEnabled(ctx, "two", true); err != nil {
+		t.Error(err)
+	}
+	check(map[string]string{"two": "on", "three": "on"})
+	full, tight = false, false
+	if err := m.SetEnabled(ctx, "two", false); err != nil {
+		t.Fatal(err)
+	}
 
 	// Two turned on at once: the second waits for the first, so it is
 	// counted.

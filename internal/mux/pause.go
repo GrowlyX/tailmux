@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"slices"
+	"time"
 )
 
 // PauseOne shuts one tailnet's node down to free its memory, and returns its
@@ -98,6 +99,7 @@ func (m *Mux) stopNode(old *Tailnet, why string) {
 	if err := old.close(); err != nil {
 		old.logf("shutting down: %v", err)
 	}
+	m.stopped = time.Now()
 }
 
 // lockNodes serializes starting and stopping nodes, where that depends on
@@ -178,7 +180,7 @@ func (m *Mux) startInTurn(ctx context.Context) error {
 		if err != nil {
 			errs = append(errs, err)
 		} else if on {
-			t.settle(ctx)
+			m.settle(ctx, t)
 		}
 		m.turnMu.Unlock()
 	}
@@ -204,8 +206,13 @@ func (m *Mux) passTurn(t *Tailnet) {
 	}
 	go func() {
 		defer m.turnMu.Unlock()
-		t.settle(ctx)
+		m.settle(ctx, t)
 	}()
+}
+
+func (m *Mux) settle(ctx context.Context, t *Tailnet) {
+	t.settle(ctx)
+	m.opts.Room.Connected()
 }
 
 // startNext holds the lock for one tailnet at a time, since DNS lookups need
@@ -237,8 +244,28 @@ func (m *Mux) startNext(ctx context.Context, t *Tailnet) (on bool, err error) {
 
 // hasRoom reports whether there is memory to start t. The first one always
 // may. Called under the nodes' lock, as are those below.
-func (m *Mux) hasRoom(t *Tailnet) bool {
-	return m.opts.Room == nil || t.hasStarted() || !slices.ContainsFunc(m.list(), (*Tailnet).hasStarted) || m.opts.Room()
+func (m *Mux) hasRoom(t *Tailnet, last bool) bool {
+	if m.opts.Room == nil || t.hasStarted() {
+		return true
+	}
+	more := m.opts.Room.More(last)
+	return more || !slices.ContainsFunc(m.list(), (*Tailnet).hasStarted)
+}
+
+// stopWait is how long the memory of a closed node may take to come free:
+// its last timers and goroutines hold on to it for about two seconds.
+const stopWait = 4 * time.Second
+
+// getsRoom is hasRoom, waiting for what stopped nodes still hold. Some
+// memory only comes free the second time.
+func (m *Mux) getsRoom(t *Tailnet) bool {
+	for try := 1; !m.hasRoom(t, false); try++ {
+		if try > 2 && time.Since(m.stopped) > stopWait {
+			return false
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	return true
 }
 
 // fits is hasRoom for a tailnet about to start by itself: if it doesn't fit,
@@ -247,7 +274,7 @@ func (m *Mux) fits(t *Tailnet) bool {
 	if t.paused.Load() != nil {
 		return false // only the user starts it again
 	}
-	if m.hasRoom(t) {
+	if m.hasRoom(t, false) {
 		return true
 	}
 	why := "not enough memory for it"
@@ -262,9 +289,12 @@ func (m *Mux) fits(t *Tailnet) bool {
 func (m *Mux) makeRoom(t *Tailnet) bool {
 	m.noteAsked(t.cfg.Name)
 	var paused []string
-	for !m.hasRoom(t) {
+	for !m.getsRoom(t) {
 		name, ok := m.pauseOne("to make room for " + t.cfg.Name)
 		if !ok {
+			if m.hasRoom(t, true) {
+				return true
+			}
 			for _, name := range paused {
 				if err := m.switchNode(m.lifetime(), m.get(name), true); err != nil {
 					log.Printf("[%s] start again: %v", name, err)

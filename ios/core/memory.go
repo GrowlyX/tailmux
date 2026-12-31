@@ -40,12 +40,6 @@ func processMemory() (used, peak, left uint64, ok bool) {
 	return uint64(u), uint64(p), uint64(l), true
 }
 
-func memoryRoom() func() bool {
-	r := phone.MemoryRoom{Free: debug.FreeOSMemory}
-	r.Start()
-	return r.More
-}
-
 // watchMemory keeps the process below iOS's limit. It also keeps a record in
 // the log, so that when iOS ends the tunnel for using too much, the log shows
 // what led up to it.

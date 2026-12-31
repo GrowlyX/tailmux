@@ -32,6 +32,7 @@ type Mux struct {
 	byName   map[string]*Tailnet
 	nodesMu  sync.Mutex      // see lockNodes
 	turnMu   sync.Mutex      // see takeTurn
+	stopped  time.Time       // when a node was last stopped, under the nodes' lock
 	ctx      context.Context // set by Start; tailnets added later start with it
 	router   atomic.Pointer[Router]
 	exitCfg  atomic.Pointer[ExitNodeConfig]
@@ -76,13 +77,22 @@ type Options struct {
 	ResolveAuthKey func(string) string
 	Verbose        bool
 	MemStore       bool
-	// Room, if set, says whether there is memory for one more tailnet. A
+	// Room, if set, watches how much memory tailnets take. A
 	// node needs the most memory while it takes in its first netmaps, and
 	// iOS ends a VPN that uses too much, so Start then starts each tailnet
 	// once the one before has connected, and leaves those paused that
 	// don't fit. Enabling one that doesn't fit pauses another, and
 	// disabling one shuts its node down.
-	Room func() bool
+	Room Room
+}
+
+// Room knows how much memory is left.
+type Room interface {
+	// More reports whether one more tailnet fits. It is asked before each
+	// one starts. last means that nothing else can make way for it.
+	More(last bool) bool
+	// Connected tells that the tailnet asked about has connected.
+	Connected()
 }
 
 func New(cfg *Config, o Options) *Mux {

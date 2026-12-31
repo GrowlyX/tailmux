@@ -140,7 +140,7 @@ func (m *Mux) RemoveTailnet(name string) error {
 	if m.opts.Room != nil && t.lc == nil {
 		// It's off. Signing out takes a running node, if it ever logged in.
 		if _, err := os.Stat(filepath.Join(t.srv.Dir, "tailscaled.state")); err == nil {
-			if !m.hasRoom(t) {
+			if !m.hasRoom(t, false) {
 				t.logf("log out: not enough memory, so its device stays in the tailnet's list")
 			} else if err := t.start(ctx); err != nil {
 				t.logf("log out: %v", err)

@@ -30,6 +30,7 @@ import (
 
 	"github.com/GrowlyX/tailmux/internal/mux"
 	"github.com/GrowlyX/tailmux/internal/tun"
+	"github.com/GrowlyX/tailmux/ios/core/internal/phone"
 )
 
 type instance struct {
@@ -151,7 +152,7 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 			starting.stop()
 		}
 	}()
-	m := mux.New(cfg, mux.Options{ResolveAuthKey: lookupKey, Room: memoryRoom()})
+	m := mux.New(cfg, mux.Options{ResolveAuthKey: lookupKey, Room: &phone.MemoryRoom{Free: debug.FreeOSMemory}})
 	m.ConfigPath = path
 	inst.m = m
 	if fd >= 0 && nextPolicy != nil {
