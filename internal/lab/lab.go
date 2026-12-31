@@ -57,7 +57,7 @@ func NewTailnet(t *testing.T, name string) *Tailnet {
 		MagicDNSDomain: f.Domain,
 		Logf:           logger.Discard,
 	}
-	f.Control.HTTPTestServer = httptest.NewUnstartedServer(f.Control)
+	f.Control.HTTPTestServer = httptest.NewUnstartedServer(knownPaths(f.Control))
 	if Host != "127.0.0.1" {
 		ln, err := net.Listen("tcp", net.JoinHostPort(Host, "0"))
 		if err != nil {
@@ -70,6 +70,16 @@ func NewTailnet(t *testing.T, name string) *Tailnet {
 	t.Cleanup(f.Control.HTTPTestServer.Close)
 	f.URL = f.Control.HTTPTestServer.URL
 	return f
+}
+
+// knownPaths keeps browsers from ending the lab: the control server panics
+// on a path it doesn't know, such as the icon Safari asks every site for.
+func knownPaths(control http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	for _, p := range []string{"/key", "/generate_204", "/ts2021", "/machine/", "/c2n/"} {
+		mux.Handle(p, control)
+	}
+	return mux
 }
 
 func (f *Tailnet) Node(t *testing.T, ctx context.Context, host string) (*tsnet.Server, netip.Addr) {
