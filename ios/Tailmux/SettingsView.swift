@@ -28,6 +28,7 @@ struct SettingsView: View {
                         LabeledContent("Interface", value: tun.interface)
                         LabeledContent("Mapped addresses", value: tun.fakeRange)
                     }
+                    MemoryRow()
                     if let error = phone.inAppError ?? store.offline {
                         Text(error).foregroundStyle(.secondary)
                     }
