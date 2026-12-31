@@ -50,11 +50,11 @@ type MemoryRecorder struct {
 }
 
 // Worth reports whether m says something new: use moved by 2 MB, there is a
-// new peak above that, or five minutes passed.
+// new peak, or five minutes passed.
 func (r *MemoryRecorder) Worth(now time.Time, m Memory) bool {
 	const step = 2 << 20
-	moved := m.Used > r.last.Used+step || r.last.Used > m.Used+step
-	if !r.at.IsZero() && !moved && m.Peak <= r.last.Peak+step && now.Sub(r.at) < 5*time.Minute {
+	moved := m.Used >= r.last.Used+step || r.last.Used >= m.Used+step
+	if !r.at.IsZero() && !moved && m.Peak <= r.last.Peak && now.Sub(r.at) < 5*time.Minute {
 		return false
 	}
 	r.at, r.last = now, m

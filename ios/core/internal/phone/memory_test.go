@@ -34,8 +34,9 @@ func TestMemoryRecorder(t *testing.T) {
 		want       bool
 	}{
 		{0, 20 * mb, 20 * mb, true}, // the first one
-		{5 * time.Second, 21 * mb, 21 * mb, false},
-		{5 * time.Second, 23 * mb, 23 * mb, true},
+		{5 * time.Second, 19 * mb, 20 * mb, false},
+		{5 * time.Second, 21 * mb, 21 * mb, true}, // a new peak, however small
+		{5 * time.Second, 23 * mb, 23 * mb, true}, // exactly 2 MB
 		{5 * time.Second, 20 * mb, 23 * mb, true}, // down again
 		{5 * time.Second, 20 * mb, 31 * mb, true}, // a spike between readings
 		{time.Minute, 20 * mb, 31 * mb, false},
