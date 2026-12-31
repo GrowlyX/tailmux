@@ -63,6 +63,7 @@ final class EndToEndTests: XCTestCase {
 
         app.tabBars.buttons["Devices"].tap()
         XCTAssertTrue(element("peer-web.alpha").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("peer-web.alpha").firstMatch.label.contains("macOS"), "shows what the device runs")
         sleep(pause)
         // bravo's devices are further down a lazy list.
         app.swipeUp()
