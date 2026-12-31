@@ -65,7 +65,7 @@ struct DemandView: View {
         .toolbar {
             Button("Save") {
                 Task {
-                    await phone.setOnDemand(rules.enabled, rules: rules, paused: rules.enabled && rules.paused == true)
+                    await phone.setOnDemand(rules.enabled, rules: rules, paused: rules.enabled && rules.connects && rules.paused == true)
                     if phone.vpnError == nil { dismiss() }
                 }
             }.disabled(!valid || phone.savingRules)
