@@ -172,6 +172,12 @@ struct PolicySection: View {
                 Text("Ignore advertised subnets and DNS settings.")
             }
             .accessibilityIdentifier("policy-peers")
+            Toggle(isOn: Binding(get: { value(.noDNSOverride) }, set: { set(.noDNSOverride, $0) })) {
+                Text("Keep own DNS")
+                Text("Ignore this tailnet's \u{201C}Override local DNS\u{201D}. Its own names still work.")
+            }
+            .disabled(value(.peerOnly)) // which ignores all its DNS settings
+            .accessibilityIdentifier("policy-dns")
         } header: {
             HStack {
                 Text("Policies")

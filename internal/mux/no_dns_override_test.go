@@ -60,3 +60,45 @@ func TestNoDNSOverride(t *testing.T) {
 		}
 	}
 }
+
+// The same through SetPolicy, both ways, while the tailnet runs.
+func TestSetNoDNSOverride(t *testing.T) {
+	if testing.Short() {
+		t.Skip("spins up a tailnet")
+	}
+	netns.SetEnabled(false)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	f := lab.NewTailnet(t, "override")
+	f.GlobalDNS(t, ctx, "corp.internal", netip.MustParseAddr("203.0.113.53"))
+	cfg := &Config{StateDir: t.TempDir(), Hostname: "tailmux", Tailnets: []TailnetConfig{{Name: "override", ControlURL: f.URL}}}
+	if err := cfg.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	m := New(cfg, Options{})
+	t.Cleanup(func() { m.Close() })
+	if err := m.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	takes := func(want bool) {
+		t.Helper()
+		lab.Eventually(t, "the tailnet's DNS config", 60*time.Second, func() error {
+			tn := m.get("override")
+			if !tn.Snapshot().Running || len(tn.Resolvers("db.corp.internal")) == 0 || m.TakesAllDNS() != want {
+				return errors.New("not there yet")
+			}
+			return nil
+		})
+	}
+	takes(true)
+	for _, ignore := range []bool{true, false} {
+		if _, err := m.SetPolicy("override", Policy{NoDNSOverride: &ignore}); err != nil {
+			t.Fatal(err)
+		}
+		// Not even while the new node connects.
+		if ignore && m.TakesAllDNS() {
+			t.Error("still takes every name right after the change")
+		}
+		takes(!ignore)
+	}
+}
