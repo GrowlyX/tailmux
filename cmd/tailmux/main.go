@@ -303,7 +303,7 @@ func up(ctx context.Context, cfg *mux.Config, cfgPath string, verbose bool) erro
 	var restartOnce sync.Once
 	doRestart := func() { restartOnce.Do(func() { close(restart) }) }
 	m.Restart = doRestart
-	go update.WatchExecutable(ctx, invoked, 15*time.Second, doRestart)
+	go watchBinary(ctx, invoked, doRestart)
 
 	select {
 	case <-ctx.Done():

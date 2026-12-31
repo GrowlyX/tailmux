@@ -10,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/GrowlyX/tailmux/internal/update"
 )
 
 const (
@@ -22,6 +24,12 @@ const (
 	formulaApp = "/Applications/TailmuxBar.app"
 
 	daemonStopTimeout = 30 * time.Second
+
+	appBinary = appPath + "/Contents/MacOS/tailmux"
+
+	// The daemon runs as root, so it runs from a copy that only root can
+	// change. Any admin user can change the app without a password.
+	serviceBinary = update.ServiceBinary
 )
 
 // Homebrew's names for the daemon that `sudo brew services` starts.
@@ -122,6 +130,9 @@ func serviceInstall() error {
 	if out, err := exec.Command("/usr/bin/xattr", "-dr", "com.apple.quarantine", appPath).CombinedOutput(); err != nil {
 		return fmt.Errorf("unquarantine %s: %v: %s", appPath, err, out)
 	}
+	if bin, err = installBinary(serviceBinary); err != nil {
+		return err
+	}
 	config, stateDir := systemConfigPath(), systemStateDir()
 	uid, err := serviceUser()
 	if err != nil {
@@ -186,6 +197,9 @@ func serviceUninstall() error {
 		return fmt.Errorf("run as root: sudo tailmux service uninstall")
 	}
 	if err := removeDaemon(darwinLabel); err != nil {
+		return err
+	}
+	if err := os.Remove(serviceBinary); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	fmt.Printf("service removed; %s and %s are kept\n", systemConfigPath(), systemStateDir())
