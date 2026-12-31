@@ -235,17 +235,14 @@ func setupConfigPath(path string, chosen bool) (string, error) {
 	if !chosen && serviceInstalled() {
 		path = systemConfigPath()
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	err := mux.CanSave(path)
 	if os.IsPermission(err) {
 		if runtime.GOOS == "windows" {
 			return "", fmt.Errorf("%w; run `tailmux setup` as Administrator", err)
 		}
 		return "", fmt.Errorf("%w; run `sudo tailmux setup -config %s`", err, path)
 	}
-	if err == nil {
-		f.Close()
-	}
-	return path, nil
+	return path, err
 }
 
 func startProxies(m *mux.Mux, cfg *mux.Config) error {
