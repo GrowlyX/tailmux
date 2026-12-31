@@ -169,18 +169,43 @@ func (m *Mux) startInTurn(ctx context.Context) error {
 		}
 	}
 	var errs []error
-	for i, t := range list {
+	for _, t := range list {
 		if ctx.Err() != nil {
 			break
 		}
+		m.turnMu.Lock()
 		on, err := m.startNext(ctx, t)
 		if err != nil {
 			errs = append(errs, err)
-		} else if on && i < len(list)-1 {
+		} else if on {
 			t.settle(ctx)
 		}
+		m.turnMu.Unlock()
 	}
 	return errors.Join(errs...)
+}
+
+// takeTurn waits until no other node is connecting, since how much memory is
+// left only shows after that. done passes the turn on once t has connected.
+// Take it before the nodes' lock.
+func (m *Mux) takeTurn() (done func(t *Tailnet)) {
+	if m.opts.Room == nil {
+		return func(*Tailnet) {}
+	}
+	m.turnMu.Lock()
+	return m.passTurn
+}
+
+func (m *Mux) passTurn(t *Tailnet) {
+	ctx := m.lifetime()
+	if t == nil || ctx == nil || !t.Enabled() {
+		m.turnMu.Unlock()
+		return
+	}
+	go func() {
+		defer m.turnMu.Unlock()
+		t.settle(ctx)
+	}()
 }
 
 // startNext holds the lock for one tailnet at a time, since DNS lookups need
@@ -232,19 +257,35 @@ func (m *Mux) fits(t *Tailnet) bool {
 	return false
 }
 
-// makeRoom is hasRoom for a tailnet the user asked for: if it doesn't fit,
-// another one is paused.
+// makeRoom is hasRoom for a tailnet the user asked for: others are paused
+// until it fits. If it never does, they run again.
 func (m *Mux) makeRoom(t *Tailnet) bool {
 	m.noteAsked(t.cfg.Name)
-	if m.hasRoom(t) {
-		return true
+	var paused []string
+	for !m.hasRoom(t) {
+		name, ok := m.pauseOne("to make room for " + t.cfg.Name)
+		if !ok {
+			for _, name := range paused {
+				if err := m.switchNode(m.lifetime(), m.get(name), true); err != nil {
+					log.Printf("[%s] start again: %v", name, err)
+				}
+			}
+			return false
+		}
+		if m.get(name).paused.Load() != nil {
+			paused = append(paused, name)
+		}
 	}
-	_, ok := m.pauseOne("to make room for " + t.cfg.Name)
-	return ok
+	return true
 }
 
 // setNode is SetEnabled with Options.Room: a tailnet that is off has no node.
 func (m *Mux) setNode(ctx context.Context, name string, on bool) error {
+	var started *Tailnet
+	if on {
+		done := m.takeTurn()
+		defer func() { done(started) }()
+	}
 	defer m.lockNodes()()
 	t := m.get(name)
 	if t == nil {
@@ -257,6 +298,7 @@ func (m *Mux) setNode(ctx context.Context, name string, on bool) error {
 		if err := m.switchNode(ctx, t, on); err != nil {
 			return err
 		}
+		started = t
 	} else {
 		m.stopNode(t, "")
 	}

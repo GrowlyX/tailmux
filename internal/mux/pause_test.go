@@ -1,10 +1,12 @@
 package mux
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -242,6 +244,50 @@ func TestPauseWithoutRoom(t *testing.T) {
 		t.Errorf("turned on without room: %v", err)
 	}
 	check(map[string]string{"two": "off", "three": "on"})
+	full = false
+
+	// Two turned on at once: the second waits for the first, so it is
+	// counted.
+	asked = nil
+	var both sync.WaitGroup
+	for _, name := range []string{"one", "two"} {
+		both.Go(func() {
+			if err := m.SetEnabled(ctx, name, true); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		})
+	}
+	both.Wait()
+	if len(asked) < 2 || asked[0] != "three" || !strings.Contains(asked[1], " ") {
+		t.Errorf("asked with these running: %q", asked)
+	}
+
+	// None of the others is enough: they stay on, and it stays off.
+	full = true
+	lab.Eventually(t, "the second one runs", 40*time.Second, func() error {
+		for _, tn := range m.list() {
+			if tn.Enabled() && !tn.Snapshot().Running {
+				return errors.New(tn.cfg.Name)
+			}
+		}
+		return nil
+	})
+	var before []string
+	for _, tn := range m.list() {
+		if tn.Enabled() {
+			before = append(before, tn.cfg.Name)
+		}
+	}
+	if len(before) != 2 {
+		t.Fatalf("on: %v", before)
+	}
+	if err := m.SetEnabled(ctx, "off", true); err == nil {
+		t.Error("turned on without room")
+	}
+	for _, name := range before {
+		check(map[string]string{name: "on"})
+	}
+	check(map[string]string{"off": "off"})
 }
 
 func TestLeastNeeded(t *testing.T) {

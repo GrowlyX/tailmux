@@ -172,7 +172,17 @@ func (m *Mux) WakeName(query string) bool {
 		return false
 	}
 	ctx := m.lifetime()
-	if ctx == nil || !m.fits(t) || m.switchNode(ctx, t, true) != nil {
+	if ctx == nil {
+		return true
+	}
+	if m.opts.Room != nil && !t.hasStarted() {
+		// The resolver asks again, so don't wait for the turn.
+		if !m.turnMu.TryLock() {
+			return true
+		}
+		defer m.passTurn(t)
+	}
+	if !m.fits(t) || m.switchNode(ctx, t, true) != nil {
 		return true
 	}
 	return !t.Snapshot().Running

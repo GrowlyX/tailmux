@@ -33,6 +33,9 @@ func (m *Mux) AddTailnet(tc TailnetConfig) (*Tailnet, error) {
 	if msg := validName(tc.Name); msg != "" {
 		return nil, errors.New(msg)
 	}
+	var started *Tailnet
+	done := m.takeTurn()
+	defer func() { done(started) }()
 	defer m.lockNodes()()
 	if v, ok := strings.CutPrefix(tc.AuthKey, "env:"); ok {
 		tc.AuthKey = os.Getenv(v)
@@ -85,6 +88,7 @@ func (m *Mux) AddTailnet(tc TailnetConfig) (*Tailnet, error) {
 			t.close()
 			return nil, err
 		}
+		started = t
 	}
 	m.rebuild()
 	if err := m.editConfig(func(c *Config) {

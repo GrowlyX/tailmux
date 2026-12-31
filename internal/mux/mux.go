@@ -31,6 +31,7 @@ type Mux struct {
 	asked    map[string]int // tailnets the user turned on, latest highest
 	byName   map[string]*Tailnet
 	nodesMu  sync.Mutex      // see lockNodes
+	turnMu   sync.Mutex      // see takeTurn
 	ctx      context.Context // set by Start; tailnets added later start with it
 	router   atomic.Pointer[Router]
 	exitCfg  atomic.Pointer[ExitNodeConfig]
