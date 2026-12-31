@@ -27,11 +27,13 @@ all of it.
   public address and to check that the network works. Before a login server
   has named its relays, or if its name can't be looked up, these can be
   Tailscale's.
-- **DNS.** Names in a tailnet are looked up through that tailnet. If a tailnet
-  overrides local DNS, or an exit node is on, all lookups go through it.
-- **Exit nodes.** With one on, all your internet traffic leaves through that
-  device, and its operator can see where it goes. Otherwise only traffic for
-  your tailnets enters the VPN.
+- **DNS.** Names in a tailnet are looked up through that tailnet. While the VPN
+  is on and a tailnet overrides local DNS, or an exit node is on, all lookups go
+  through it.
+- **Exit nodes.** With the VPN and an exit node on, all your internet traffic
+  leaves through that device, and its operator can see where it goes. Otherwise
+  only traffic for your tailnets enters the VPN. Without the VPN installed, only
+  requests you make inside the app use the tailnets or the exit node.
 
 ## Logs
 

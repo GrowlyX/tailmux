@@ -14,7 +14,7 @@ enum DataUse {
         ("lock", "Your traffic",
          "The VPN carries traffic for your tailnets, encrypted between your devices. When two devices can't connect directly, a relay passes it on without being able to read it."),
         ("arrow.up.forward.circle", "Exit nodes and DNS",
-         "With an exit node on, all traffic leaves through that device. A tailnet can also answer all DNS lookups. Everything else stays on your normal network."),
+         "With the VPN and an exit node on, all traffic leaves through that device. A tailnet can also answer all DNS lookups while the VPN is on. Everything else stays on your normal network."),
         ("doc.text", "Logs",
          "Tailscale's libraries can send technical logs to Tailscale. tailmux keeps that off unless you turn it on in Settings."),
     ]
