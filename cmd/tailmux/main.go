@@ -346,7 +346,11 @@ func status(cfg *mux.Config) error {
 		fmt.Printf("\nupdate: tailmux %v is available (running %v); `tailmux update` or wait for auto-update\n", u["latest"], s.Version)
 	}
 	if t, ok := s.TUN.(map[string]any); ok {
-		fmt.Printf("\ntun: %v, fake IPs %v, OS DNS %v\n", t["interface"], t["fake_range"], t["dns"])
+		fmt.Printf("\ntun: %v, fake IPs %v, OS DNS %v", t["interface"], t["fake_range"], t["dns"])
+		if s.ExitNode != nil {
+			fmt.Printf(", exit routes %v, exit IPv6 %v", t["exit_routes"], t["exit_ipv6"])
+		}
+		fmt.Println()
 	}
 	if e := s.ExitNode; e != nil {
 		state := "in use"
