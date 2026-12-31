@@ -112,7 +112,11 @@ struct FilesView: View {
                     if preparing > 0 { HStack { Text("Preparing…"); Spacer(); ProgressView() } }
                     ForEach(transfers.reversed()) { t in
                         TransferRow(t: t).swipeActions {
-                            Button(t.active ? "Cancel" : "Clear", role: .destructive) { cancel(t) }
+                            if t.incoming && t.state != "done" && !t.active {
+                                Button("Try again") { cancel(t) }.tint(.accentColor)
+                            } else {
+                                Button(t.active ? "Cancel" : "Clear", role: .destructive) { cancel(t) }
+                            }
                         }
                     }
                 }
@@ -139,7 +143,9 @@ struct FilesView: View {
                         .accessibilityIdentifier("send-\(t.name).\(t.tailnet)")
                 }
                 if targets == nil { ProgressView() }
-                if targets?.isEmpty == true { Text("No devices").foregroundStyle(.secondary) }
+                if targets?.isEmpty == true {
+                    Text(store.offline == nil ? "No devices" : "Turn on the VPN to send files.").foregroundStyle(.secondary)
+                }
             } header: {
                 Text("Send to")
             } footer: {
@@ -188,11 +194,16 @@ struct FilesView: View {
     }
 
     private func refresh(targets withTargets: Bool) async {
-        guard let r = try? await store.api.get("files", as: FilesResponse.self) else { return }
-        if !r.waiting.isEmpty { _ = try? await store.api.send("POST", "files/collect") }
-        transfers = r.transfers
+        // What has arrived is here whether or not tailmux runs.
         await Task.detached { FileFolders.collect() }.value
         received = FileFolders.list()
+        guard let r = try? await store.api.get("files", as: FilesResponse.self) else {
+            transfers = []
+            targets = []
+            return
+        }
+        if !r.waiting.isEmpty { _ = try? await store.api.send("POST", "files/collect") }
+        transfers = r.transfers
         store.waitingFiles = 0
         if withTargets, let t = try? await store.api.get("file-targets", as: [FileTarget].self) {
             targets = t.sorted { ($0.online ? 0 : 1, $0.tailnet, $0.name) < ($1.online ? 0 : 1, $1.tailnet, $1.name) }
@@ -218,8 +229,10 @@ struct FilesView: View {
     }
 
     private func cancel(_ t: FileTransfer) {
-        transfers.removeAll { $0.id == t.id }
-        Task { _ = try? await store.api.send("POST", "files/cancel", json: ["id": t.id]) }
+        Task {
+            _ = try? await store.api.send("POST", "files/cancel", json: ["id": t.id])
+            await refresh(targets: false)
+        }
     }
 }
 
@@ -241,11 +254,12 @@ private struct TransferRow: View {
     }
 
     private var status: String {
-        if let e = t.error { return e }
+        if let e = t.error { return t.incoming ? e + ". Swipe to try again." : e }
         let size = t.size.formatted(.byteCount(style: .file))
         switch (t.state, t.incoming) {
         case ("done", true): return "Received \(size) from \(t.tailnet)"
         case ("done", false): return "Sent \(size) to \(t.device ?? t.tailnet)"
+        case ("cancelled", _): return "Cancelled. Swipe to receive it after all."
         case ("waiting", _): return "Waiting, \(size)"
         case (_, true): return "Receiving \(size) from \(t.tailnet)"
         default: return "Sending \(size) to \(t.device ?? t.tailnet)"

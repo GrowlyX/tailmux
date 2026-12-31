@@ -46,7 +46,7 @@ type transfer struct {
 	Incoming bool   `json:"incoming"`
 	Size     int64  `json:"size"`
 	Moved    int64  `json:"moved"`
-	State    string `json:"state"` // waiting, moving, done or failed
+	State    string `json:"state"` // waiting, moving, done, failed or cancelled
 	Error    string `json:"error,omitempty"`
 
 	cancel context.CancelFunc
@@ -162,8 +162,9 @@ func online(m *mux.Mux, fn func(name string, lc *local.Client)) {
 	}
 }
 
-// waiting lists received files that haven't been collected and aren't
-// being collected now. A tailnet whose policy has file sharing off has none.
+// waiting lists received files that nothing here has dealt with: not those
+// being collected, nor those that failed or were cancelled, until that
+// transfer is cleared. A tailnet whose policy has file sharing off has none.
 func (f *Files) waiting(ctx context.Context, m *mux.Mux) []waitingFile {
 	list := []waitingFile{}
 	online(m, func(name string, lc *local.Client) {
@@ -172,7 +173,7 @@ func (f *Files) waiting(ctx context.Context, m *mux.Mux) []waitingFile {
 			return
 		}
 		for _, w := range files {
-			if !f.receiving(name, w.Name) {
+			if !f.handled(name, w.Name) {
 				list = append(list, waitingFile{name, w.Name, w.Size})
 			}
 		}
@@ -305,11 +306,17 @@ func (f *Files) start(t *transfer, move func(context.Context, func(int64)) error
 		if ctx.Err() != nil {
 			return // cancelled just as its turn came
 		}
-		set(func() { t.State = "moving" })
+		set(func() {
+			if t.State == "waiting" {
+				t.State = "moving"
+			}
+		})
 		err := move(ctx, func(n int64) { set(func() { t.Moved += n }) })
 		set(func() {
-			t.State = "done"
-			if err != nil {
+			switch {
+			case err == nil:
+				t.State = "done"
+			case t.State != "cancelled":
 				t.State, t.Error = "failed", err.Error()
 			}
 		})
@@ -326,23 +333,31 @@ func (f *Files) transfers() []transfer {
 	return list
 }
 
-func (f *Files) receiving(tailnet, name string) bool {
+func (f *Files) handled(tailnet, name string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.ContainsFunc(f.list, func(t *transfer) bool {
-		return t.Incoming && t.Tailnet == tailnet && t.Name == name && (t.State == "waiting" || t.State == "moving")
+		return t.Incoming && t.Tailnet == tailnet && t.Name == name && t.State != "done"
 	})
 }
 
-// drop takes a transfer off the list, and stops it if it's still going.
+// drop stops a transfer, or takes one that has ended off the list. A file
+// that was being received stays listed as cancelled: it is still waiting in
+// its tailnet and would be collected again otherwise.
 func (f *Files) drop(id int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.list = slices.DeleteFunc(f.list, func(t *transfer) bool {
-		if t.ID == id {
-			t.cancel()
+		if t.ID != id {
+			return false
 		}
-		return t.ID == id
+		if t.Incoming && (t.State == "waiting" || t.State == "moving") {
+			t.State = "cancelled"
+			t.cancel()
+			return false
+		}
+		t.cancel()
+		return true
 	})
 }
 

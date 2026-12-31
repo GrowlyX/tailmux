@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -206,6 +207,49 @@ func TestFilesStayInTheOutbox(t *testing.T) {
 	}
 	if n := len(f.transfers()); n != 0 {
 		t.Errorf("%d transfers started", n)
+	}
+}
+
+// A file that was cancelled or failed is still waiting in its tailnet. It
+// must not be collected again until that is cleared.
+func TestStoppedFileIsNotCollectedAgain(t *testing.T) {
+	f, err := NewFiles(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	state := func(id int) string {
+		for _, tr := range f.transfers() {
+			if tr.ID == id {
+				return tr.State
+			}
+		}
+		return ""
+	}
+	moving := make(chan struct{})
+	f.start(&transfer{Tailnet: "home", Name: "a", Incoming: true}, func(ctx context.Context, _ func(int64)) error {
+		close(moving)
+		<-ctx.Done()
+		return ctx.Err()
+	}, nil)
+	<-moving
+	f.drop(1)
+	f.start(&transfer{Tailnet: "home", Name: "b", Incoming: true}, func(context.Context, func(int64)) error {
+		return errors.New("disk full")
+	}, nil)
+	lab.Eventually(t, "b fails", 5*time.Second, func() error {
+		if s := state(2); s != "failed" {
+			return errors.New(s)
+		}
+		return nil
+	})
+	if s := state(1); s != "cancelled" || !f.handled("home", "a") || !f.handled("home", "b") {
+		t.Errorf("a is %q; handled: a %v, b %v", s, f.handled("home", "a"), f.handled("home", "b"))
+	}
+	f.drop(1)
+	f.drop(2)
+	if f.handled("home", "a") || f.handled("home", "b") || len(f.transfers()) != 0 {
+		t.Errorf("clearing them doesn't allow another try: %+v", f.transfers())
 	}
 }
 
