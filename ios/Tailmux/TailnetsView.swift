@@ -41,6 +41,10 @@ struct TailnetsView: View {
                 }
             }
             Section("Tailnets") {
+                if store.tailnets.isEmpty {
+                    Text("None yet. Add one in Settings.").foregroundStyle(.secondary)
+                        .accessibilityIdentifier("no-tailnets")
+                }
                 ForEach(store.tailnets) { t in
                     NavigationLink { TailnetDetailView(name: t.name) } label: { TailnetRow(t: t) }
                 }

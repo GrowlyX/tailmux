@@ -109,6 +109,8 @@ LAB_CONFIG=/tmp/lab.json ios/scripts/e2e.sh
   simulator can't install a VPN, and that both tailnets' devices are listed.
   Then it fetches `web.alpha` and `web.bravo`, which have the same IP, and gets
   each tailnet's own answer.
+- `testRemoveEveryTailnet` removes the only tailnet, checks its devices are
+  gone, restarts the app and adds another tailnet from Settings.
 - `testOnMyMac` onboards against the lab daemon, fetches both `web` devices,
   turns bravo off and checks the fetch fails, then turns bravo back on and
   checks it works again.

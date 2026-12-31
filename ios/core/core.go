@@ -30,6 +30,7 @@ import (
 
 	"github.com/GrowlyX/tailmux/internal/mux"
 	"github.com/GrowlyX/tailmux/internal/tun"
+	"github.com/GrowlyX/tailmux/ios/core/internal/phone"
 )
 
 func main() {}
@@ -110,7 +111,7 @@ func TailmuxSetMemoryLimit(bytes C.longlong) {
 }
 
 func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err error) {
-	cfg, err := mux.LoadConfig(path)
+	cfg, err := phone.LoadConfig(path)
 	if err != nil {
 		return nil, err
 	}
