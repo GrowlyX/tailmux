@@ -61,7 +61,8 @@ IPv6 goes through the exit node too. On macOS the TUN gets an IPv6 address
 won't route IPv6 into the TUN, tailmux leaves IPv6 addresses out of DNS answers
 (AAAA, and the IPv6 hints in HTTPS and SVCB records) for names outside your
 tailnets. Apps then connect over IPv4 through the exit node, and your real IPv6
-address doesn't leak. Without an exit node, IPv6 works as before.
+address doesn't leak. Names of your local network keep the IPv6 addresses that
+stay on it. Without an exit node, IPv6 works as before.
 
 `tailmux status` shows `exit_routes` and `exit_ipv6` (whether IPv6 goes
 through the exit node) under `tun`. The log says so when it doesn't.
