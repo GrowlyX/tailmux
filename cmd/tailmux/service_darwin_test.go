@@ -37,7 +37,7 @@ func TestTakeOverConfig(t *testing.T) {
 			if tc.state != "" {
 				c.StateDir = "~/" + tc.state
 				login(filepath.Join(home, tc.state), "old")
-				if err := os.WriteFile(filepath.Join(home, tc.state, "disabled.json"), []byte(`["Work"]`), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(home, tc.state, "disabled.json"), []byte(`["work"]`), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -61,8 +61,13 @@ func TestTakeOverConfig(t *testing.T) {
 			if b, _ := os.ReadFile(filepath.Join(stateDir, "work", "tailscaled.state")); string(b) != tc.want {
 				t.Errorf("login %q, want %q", b, tc.want)
 			}
-			if _, err := os.Stat(filepath.Join(stateDir, "disabled.json")); (err == nil) != (tc.state != "") {
-				t.Errorf("disabled.json: %v", err)
+			// Only a login that was copied brings its off switch along.
+			off := ""
+			if tc.want == "old" {
+				off = `["work"]`
+			}
+			if b, _ := os.ReadFile(filepath.Join(stateDir, "disabled.json")); string(b) != off {
+				t.Errorf("disabled.json %q, want %q", b, off)
 			}
 		})
 	}
@@ -89,4 +94,20 @@ func plistValueAt(t *testing.T, path, key string) string {
 		t.Fatal(err)
 	}
 	return string(out)
+}
+
+func TestCopyDisabledKeepsTheServicesChoices(t *testing.T) {
+	from, to := t.TempDir(), t.TempDir()
+	for dir, off := range map[string]string{from: `["work","lab"]`, to: `["home"]`} {
+		if err := os.WriteFile(filepath.Join(dir, "disabled.json"), []byte(off), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The service has had its own login for lab, and turned it on.
+	if err := copyDisabled([]string{"work", "new"}, from, to); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(to, "disabled.json")); string(b) != `["home","work"]` {
+		t.Errorf("disabled.json: %s", b)
+	}
 }

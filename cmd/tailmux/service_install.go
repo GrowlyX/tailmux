@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/GrowlyX/tailmux/internal/mux"
@@ -57,6 +58,7 @@ func copyLogins(c *mux.Config, home, stateDir string) error {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
 	}
+	var copied []string
 	for _, t := range c.Tailnets {
 		if !filepath.IsLocal(t.State) {
 			return fmt.Errorf("tailnet %q: state %q must be a single directory name", t.Name, t.State)
@@ -78,18 +80,45 @@ func copyLogins(c *mux.Config, home, stateDir string) error {
 		if err := os.Rename(tmp, dst); err != nil {
 			return err
 		}
+		copied = append(copied, t.State)
 	}
-	// Tailnets that are turned off stay off.
-	const disabled = "disabled.json"
-	if _, err := os.Stat(filepath.Join(stateDir, disabled)); err == nil {
-		return nil
+	return copyDisabled(copied, from, stateDir)
+}
+
+// copyDisabled keeps the tailnets with these state directories turned off if
+// they were in from.
+// The service's own choices for other tailnets stay.
+func copyDisabled(states []string, from, to string) error {
+	read := func(dir string) (off []string, err error) {
+		b, err := os.ReadFile(filepath.Join(dir, "disabled.json"))
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return off, json.Unmarshal(b, &off)
 	}
-	b, err := os.ReadFile(filepath.Join(from, disabled))
-	if os.IsNotExist(err) {
-		return nil
-	}
+	before, err := read(from)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(stateDir, disabled), b, 0o600)
+	off, err := read(to)
+	if err != nil {
+		return err
+	}
+	n := len(off)
+	for _, state := range states {
+		if slices.Contains(before, state) && !slices.Contains(off, state) {
+			off = append(off, state)
+		}
+	}
+	if len(off) == n {
+		return nil
+	}
+	b, err := json.Marshal(off)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(to, "disabled.json"), b, 0o600)
 }
