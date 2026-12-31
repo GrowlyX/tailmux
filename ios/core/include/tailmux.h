@@ -22,6 +22,10 @@ void TailmuxStop(void);
 void TailmuxRepair(void);
 int TailmuxDemand(char *policy);
 
+/// Stops the Tailscale libraries from sending their logs to Tailscale.
+/// Call it before TailmuxStart. It lasts until the process ends.
+void TailmuxDisableLogUploads(void);
+
 /// The packet tunnel's utun descriptor in this process, or -1.
 int TailmuxFindTunnelFD(void);
 

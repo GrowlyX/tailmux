@@ -1,4 +1,5 @@
 import Foundation
+import TailmuxCore
 
 /// What the app and its packet tunnel agree on: where the config lives
 /// and how to identify local requests.
@@ -22,6 +23,23 @@ enum Shared {
     static var configURL: URL { container.appendingPathComponent("config.json") }
     static var stateDir: URL { container.appendingPathComponent("state", isDirectory: true) }
     static var logURL: URL { stateDir.appendingPathComponent("tailmux.log") }
+}
+
+/// Whether the Tailscale libraries may send their logs to Tailscale. Off
+/// unless the user turns it on; a few tailnets refuse to run without it.
+enum LogUploads {
+    private static let key = "sendLogsToTailscale"
+    private static var defaults: UserDefaults { UserDefaults(suiteName: Shared.appGroup) ?? .standard }
+
+    static var allowed: Bool {
+        get { defaults.bool(forKey: key) }
+        set { defaults.set(newValue, forKey: key) }
+    }
+
+    /// Call before every start of the core.
+    static func apply() {
+        if !allowed { TailmuxDisableLogUploads() }
+    }
 }
 
 /// The phone's tailmux config file. The daemon rewrites it as tailnets

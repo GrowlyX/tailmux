@@ -37,6 +37,19 @@ func TestExplainErrMessage(t *testing.T) {
 	}
 }
 
+func TestDisableLogUploads(t *testing.T) {
+	t.Cleanup(resetNoLogs)
+	fix := noLogsFix
+	t.Cleanup(func() { noLogsAtStart, noLogsFix = false, fix })
+	DisableLogUploads("uploads are off in Settings.")
+	if !envknob.NoLogsNoSupport() || noLogsFromControl() {
+		t.Error("uploads still on, or blamed on a control server")
+	}
+	if got, want := explainErrMessage("tailnet requires logging to be enabled"), "This tailnet requires logging, but uploads are off in Settings."; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 // One tailnet's control server sending DisableLogTail (as Headscale does
 // with logtail.enabled: false) stops another tailnet that requires
 // logging. tailmux can't prevent that, but it has to say so.

@@ -26,6 +26,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         guard PhoneConfig.exists else {
             throw tunnelError("Add a tailnet in the tailmux app first.")
         }
+        LogUploads.apply()
         try PhoneConfig.migrate()
         // The utun only exists once settings are set. Start with just the
         // fake range; tailmux sends the full set as it learns routes.

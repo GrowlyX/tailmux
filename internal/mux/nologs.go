@@ -21,6 +21,19 @@ import (
 // than from a control server.
 var noLogsAtStart = envknob.NoLogsNoSupport()
 
+// noLogsFix is how to turn log uploads back on when tailmux itself, and
+// not a control server, turned them off.
+var noLogsFix = "TS_NO_LOGS_NO_SUPPORT is set for tailmux. Unset it and restart tailmux."
+
+// DisableLogUploads stops the Tailscale nodes in this process from sending
+// their logs to Tailscale, which they otherwise do whatever the control
+// server. Call it before New. It can't be undone in-process. fix tells the
+// user of a tailnet that requires logging what to change.
+func DisableLogUploads(fix string) {
+	envknob.SetNoLogsNoSupport()
+	noLogsAtStart, noLogsFix = true, fix
+}
+
 var noLogsNoted atomic.Bool
 
 // noLogsFromControl reports whether a control server turned on no-logs
@@ -48,7 +61,7 @@ func explainErrMessage(msg string) string {
 			"Headscale does this when logtail.enabled is false: set it to true, restart Headscale, then restart tailmux."
 	}
 	if envknob.NoLogsNoSupport() {
-		return "This tailnet requires logging, but TS_NO_LOGS_NO_SUPPORT is set for tailmux. Unset it and restart tailmux."
+		return "This tailnet requires logging, but " + noLogsFix
 	}
 	return msg
 }
