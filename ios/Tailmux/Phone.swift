@@ -16,8 +16,8 @@ enum RunMode: String {
 @MainActor @Observable
 final class Phone {
     private(set) var rules = DemandRules()
-    /// iOS starts and stops the VPN by itself. False while the rules are
-    /// paused, or another app's VPN is selected.
+    /// iOS starts and stops the VPN by itself. False while another app's VPN
+    /// is selected.
     private(set) var onDemand = false
     private(set) var savingRules = false
     var vpnInstalled = false
@@ -118,14 +118,14 @@ final class Phone {
         if onDemand && rules.connects {
             Task {
                 await setOnDemand(true, paused: true)
-                if !onDemand { manager?.connection.stopVPNTunnel() }
+                if vpnError == nil { manager?.connection.stopVPNTunnel() }
             }
         } else {
             manager?.connection.stopVPNTunnel()
         }
     }
 
-    /// Paused rules stay saved, and apply again once the user turns the VPN on.
+    /// Paused rules apply again once the user turns the VPN on.
     func setOnDemand(_ enabled: Bool, rules edited: DemandRules? = nil, paused: Bool = false) async {
         guard let manager, !savingRules else { return }
         savingRules = true
@@ -142,15 +142,15 @@ final class Phone {
             config["rules"] = try JSONEncoder().encode(next)
             proto.providerConfiguration = config
             manager.protocolConfiguration = proto
-            manager.onDemandRules = enabled && !paused ? next.vpnRules() : []
-            manager.isOnDemandEnabled = enabled && !paused
+            manager.onDemandRules = enabled ? next.vpnRules() : []
+            manager.isOnDemandEnabled = enabled
             // iOS skips the rules of a VPN that isn't selected. Changing rules
             // that were on already doesn't take over from another VPN.
             if enabled, !rules.enabled { manager.isEnabled = true }
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
             watch()
-            if onDemand { UserDefaults.standard.removeObject(forKey: "vpnPaused") }
+            if onDemand && !paused { UserDefaults.standard.removeObject(forKey: "vpnPaused") }
         } catch {
             vpnError = Self.describe(error)
             await loadVPN()
@@ -166,10 +166,9 @@ final class Phone {
     }
 
     private func watch() {
-        let on = manager?.isOnDemandEnabled == true
-        onDemand = on && manager?.isEnabled == true
         rules = DemandRules.load(manager?.protocolConfiguration)
-        rules.enabled = on || rules.paused == true
+        rules.enabled = manager?.isOnDemandEnabled == true
+        onDemand = rules.enabled && manager?.isEnabled == true
         vpnStatus = manager?.connection.status ?? .invalid
         PhoneTransport.session = manager?.connection as? NETunnelProviderSession
         guard observer == nil else { return }

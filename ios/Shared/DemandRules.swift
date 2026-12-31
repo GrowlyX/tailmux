@@ -9,6 +9,8 @@ struct DemandRules: Codable {
         case never = "Never"
 
         var usesNames: Bool { self == .only || self == .except }
+        /// Whether a network by itself starts the VPN.
+        var connects: Bool { self == .always || usesNames }
     }
 
     struct Interface: Codable {
@@ -23,14 +25,12 @@ struct DemandRules: Codable {
     var networks = ""
     var detect = false
     var suffixes: [String: String] = [:]
-    /// Set while the user has the VPN off, since iOS would start it again
-    /// at once. Optional: rules saved earlier don't have it.
+    /// Leaves out what connects by itself while the user has the VPN off,
+    /// since iOS would start it again at once. Optional: rules saved earlier
+    /// don't have it.
     var paused: Bool?
 
-    /// Whether a network by itself starts the VPN.
-    var connects: Bool {
-        [wifi, cellular].contains { [.always, .only, .except].contains($0.action) }
-    }
+    var connects: Bool { wifi.action.connects || cellular.action.connects }
 
     var names: [String] {
         networks.components(separatedBy: .newlines).filter { !$0.isEmpty }
@@ -66,6 +66,7 @@ struct DemandRules: Codable {
             rules.append(rule)
         }
         func add(_ rule: Interface, _ type: NEOnDemandRuleInterfaceType) {
+            if paused == true && rule.action.connects { return append(NEOnDemandRuleIgnore(), type) }
             switch rule.action {
             case .always: append(NEOnDemandRuleConnect(), type)
             case .never: append(NEOnDemandRuleDisconnect(), type)
