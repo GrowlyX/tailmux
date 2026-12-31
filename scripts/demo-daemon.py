@@ -9,6 +9,7 @@ then:  TAILMUX_API=http://127.0.0.1:21099 TailmuxBar --snapshot docs/panel-dark.
 import json
 import math
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TAILNETS = [
@@ -66,24 +67,42 @@ def exit_nodes():
     nodes = [{"id": "gateway", "tailnet": "home", "name": "gateway", "fqdn": "gateway.tail1234.ts.net",
               "ips": ["100.64.0.2"], "online": True}]
     for cc, country, city, code in [
+        ("au", "Australia", "Sydney", "syd"), ("br", "Brazil", "Sao Paulo", "sao"),
+        ("ca", "Canada", "Toronto", "tor"), ("ca", "Canada", "Vancouver", "van"),
+        ("fr", "France", "Paris", "par"), ("de", "Germany", "Berlin", "ber"),
         ("de", "Germany", "Frankfurt", "fra"), ("jp", "Japan", "Tokyo", "tyo"),
-        ("se", "Sweden", "Stockholm", "sto"), ("se", "Sweden", "Gothenburg", "got"),
-        ("us", "United States", "New York", "nyc"),
+        ("nl", "Netherlands", "Amsterdam", "ams"), ("no", "Norway", "Oslo", "osl"),
+        ("sg", "Singapore", "Singapore", "sin"), ("es", "Spain", "Madrid", "mad"),
+        ("se", "Sweden", "Gothenburg", "got"), ("se", "Sweden", "Stockholm", "sto"),
+        ("ch", "Switzerland", "Zurich", "zrh"), ("gb", "United Kingdom", "London", "lon"),
+        ("us", "United States", "Chicago", "chi"), ("us", "United States", "New York", "nyc"),
+        ("us", "United States", "Seattle", "sea"),
     ]:
-        name = f"{cc}-{code}-wg-001"
-        nodes.append(dict(node, id=name, name=name, fqdn=name + ".mullvad.ts.net", mullvad=True,
-                          selected=name == EXIT["name"], location={"country": country, "country_code": cc.upper(),
-                                                                  "city": city, "city_code": code}))
+        for i in range(1, 4):
+            name = f"{cc}-{code}-wg-{i:03}"
+            nodes.append(dict(node, id=name, name=name, fqdn=name + ".mullvad.ts.net", mullvad=True,
+                              selected=name == EXIT["name"], location={"country": country, "country_code": cc.upper(),
+                                                                      "city": city, "city_code": code}))
     return {"current": EXIT, "nodes": nodes}
+
+
+DEVICES = [
+    ("db", "linux"), ("gateway", "linux"), ("atlas", "macOS"), ("grafana", "linux"), ("storage", "freebsd"),
+    ("media", "linux"), ("phone", "iOS"), ("desktop", "windows"), ("tablet", "android"), ("laptop", "macOS"),
+]
 
 
 def peers():
     result = []
     for tailnet, suffix, (online, total), routes, _, _ in TAILNETS:
         for i in range(total):
-            name = ["db", "gateway", "atlas", "grafana", "storage", "media"][i] if i < 6 else f"worker-{i:02}"
-            result.append({"tailnet": tailnet, "name": name, "alias": f"{name}.{tailnet}", "fqdn": f"{name}.{suffix}",
-                           "ips": [f"100.64.0.{i + 1}"], "online": i < online, "routes": routes if i == 1 else []})
+            name, system = DEVICES[i] if i < len(DEVICES) else (f"worker-{i:02}", "linux")
+            peer = {"tailnet": tailnet, "name": name, "alias": f"{name}.{tailnet}", "fqdn": f"{name}.{suffix}",
+                    "ips": [f"100.64.0.{i + 1}"], "online": i < online, "os": system,
+                    "routes": [r.split(" via ")[0] for r in routes] if i == 1 else []}
+            if i >= online:
+                peer["last_seen"] = int(time.time()) - 7000 * (i - online + 1) ** 3
+            result.append(peer)
     return result
 
 

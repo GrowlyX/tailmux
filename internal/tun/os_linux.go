@@ -129,20 +129,21 @@ const (
 	bypassMark     = "0x80000/0xff0000"
 )
 
-func (l linuxOS) setExit(ifname string, on bool) error {
+func (l linuxOS) setExit(ifname string, on bool) (bool, error) {
 	if !on {
 		l.clearExit()
-		return nil
+		return false, nil
 	}
 	if l.exitRulesPresent() {
 		// Re-applying (after a network change): replace the route in place
 		// rather than dropping the rules, which would let traffic out
 		// directly for a moment.
-		run("ip", "-6", "route", "replace", "default", "dev", ifname, "table", exitTable)
-		return run("ip", "-4", "route", "replace", "default", "dev", ifname, "table", exitTable)
+		v6 := run("ip", "-6", "route", "replace", "default", "dev", ifname, "table", exitTable) == nil && l.exitRulesPresentFam("-6")
+		return v6, run("ip", "-4", "route", "replace", "default", "dev", ifname, "table", exitTable)
 	}
 	l.clearExit()
 	var errs []error
+	v6 := true
 	for _, fam := range []string{"-4", "-6"} {
 		err := errors.Join(
 			run("ip", fam, "route", "replace", "default", "dev", ifname, "table", exitTable),
@@ -151,24 +152,29 @@ func (l linuxOS) setExit(ifname string, on bool) error {
 		)
 		if err != nil && fam == "-6" {
 			log.Printf("tun: exit node: no IPv6 routing: %v", err)
+			v6 = false
 			continue
 		}
 		errs = append(errs, err)
 	}
 	if err := errors.Join(errs...); err != nil {
 		l.clearExit()
-		return err
+		return false, err
 	}
 	if b, _ := os.ReadFile("/proc/sys/net/ipv4/conf/all/rp_filter"); strings.TrimSpace(string(b)) == "1" {
 		log.Printf("tun: exit node: strict reverse path filtering (net.ipv4.conf.all.rp_filter=1) can drop replies; set it to 2")
 	}
-	return nil
+	return v6, nil
 }
 
 // exitRulesPresent reports whether both IPv4 rules are in place.
-func (linuxOS) exitRulesPresent() bool {
+func (l linuxOS) exitRulesPresent() bool { return l.exitRulesPresentFam("-4") }
+
+// exitRulesPresentFam reports whether both rules of family fam ("-4" or
+// "-6") are in place.
+func (linuxOS) exitRulesPresentFam(fam string) bool {
 	for _, pref := range []string{prefMainNoDflt, prefExit} {
-		out, err := exec.Command("ip", "-4", "rule", "show", "pref", pref).Output()
+		out, err := exec.Command("ip", fam, "rule", "show", "pref", pref).Output()
 		if err != nil || len(strings.TrimSpace(string(out))) == 0 {
 			return false
 		}

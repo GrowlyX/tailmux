@@ -113,7 +113,7 @@ func serviceInstall() error {
 		}
 	}
 	home, _ := os.UserHomeDir()
-	if err := seedSystemConfig(systemConfigPath(), filepath.Join(home, ".config", "tailmux", "config.json")); err != nil {
+	if err := seedSystemConfig(systemConfigPath(), systemStateDir(), home); err != nil {
 		return err
 	}
 	os.MkdirAll(systemStateDir(), 0o700)

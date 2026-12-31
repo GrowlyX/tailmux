@@ -127,6 +127,11 @@ func (t *Tailnet) start(ctx context.Context) error {
 		return fmt.Errorf("%s: %w", t.cfg.Name, err)
 	}
 	t.started = true
+	if t.cfg.ShieldsUp {
+		if err := blockPeerAPI(t.srv); err != nil {
+			return fmt.Errorf("%s: %w", t.cfg.Name, err)
+		}
+	}
 	lc, err := t.srv.LocalClient()
 	if err != nil {
 		return err
@@ -274,10 +279,15 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 			FQDN:   strings.TrimSuffix(ps.DNSName, "."),
 			IPs:    ps.TailscaleIPs,
 			Online: ps.Online,
+			OS:     ps.OS,
 		}
 		p.Name, _, _ = strings.Cut(p.FQDN, ".")
 		if p.Name == "" {
 			p.Name = strings.ToLower(ps.HostName)
+		}
+		// Mullvad's nodes don't report presence, and there are hundreds.
+		if !p.Online && !p.IsMullvad() {
+			p.LastSeen = ps.LastSeen
 		}
 		p.ID = string(ps.ID)
 		p.Exit = ps.ExitNodeOption
@@ -299,7 +309,7 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 	if snap.Running && !t.cfg.PeerOnly {
 		if dc, err := t.lc.DNSConfig(ctx); err == nil && dc != nil {
 			dnsOK = true
-			snap.OverrideDNS = len(dc.Resolvers) > 0
+			snap.OverrideDNS = len(dc.Resolvers) > 0 && !t.cfg.NoDNSOverride
 			for _, r := range dc.Resolvers {
 				if ap, ok := r.IPPort(); ok {
 					splitRes[globalResolvers] = append(splitRes[globalResolvers], ap)
