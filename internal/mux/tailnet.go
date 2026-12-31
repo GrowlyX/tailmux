@@ -160,6 +160,18 @@ func (t *Tailnet) start(ctx context.Context) error {
 // been quiet, in case a change to them ever comes without a message.
 const peersEvery = 30 * time.Second
 
+// client is the node's local API, once the node has started. Names and
+// pings can come for a tailnet before that: its alias is routed to it
+// whatever its state.
+func (t *Tailnet) client() (*local.Client, error) {
+	t.startMu.Lock()
+	defer t.startMu.Unlock()
+	if t.lc == nil {
+		return nil, fmt.Errorf("tailnet %s hasn't started", t.cfg.Name)
+	}
+	return t.lc, nil
+}
+
 // watch refreshes the snapshot whenever the IPN bus says something
 // changed, and every few seconds regardless.
 func (t *Tailnet) watch(ctx context.Context) {
@@ -590,7 +602,11 @@ func (t *Tailnet) Dial(ctx context.Context, network, addr string) (net.Conn, err
 // Ping sends an ICMP echo through the tailnet (to a peer or anything
 // behind a subnet router) and waits for the answer.
 func (t *Tailnet) Ping(ctx context.Context, ip netip.Addr) error {
-	res, err := t.lc.Ping(ctx, ip, tailcfg.PingICMP)
+	lc, err := t.client()
+	if err != nil {
+		return err
+	}
+	res, err := lc.Ping(ctx, ip, tailcfg.PingICMP)
 	if err != nil {
 		return err
 	}
@@ -671,10 +687,14 @@ func (t *Tailnet) Resolve(ctx context.Context, name string) ([]netip.Addr, error
 	if res := t.Resolvers(name); len(res) > 0 {
 		return t.resolveVia(ctx, name, res)
 	}
+	lc, err := t.client()
+	if err != nil {
+		return nil, err
+	}
 	var out []netip.Addr
 	var firstErr error
 	for _, qt := range []string{"A", "AAAA"} {
-		b, _, err := t.lc.QueryDNS(ctx, name, qt)
+		b, _, err := lc.QueryDNS(ctx, name, qt)
 		if err != nil {
 			firstErr = cmpErr(firstErr, err)
 			continue
@@ -795,7 +815,11 @@ func (t *Tailnet) QueryDNS(ctx context.Context, name string, qt dnsmessage.Type)
 	if !ok {
 		return nil, ErrUnsupportedQuery
 	}
-	b, _, err := t.lc.QueryDNS(ctx, name, s)
+	lc, err := t.client()
+	if err != nil {
+		return nil, err
+	}
+	b, _, err := lc.QueryDNS(ctx, name, s)
 	return b, err
 }
 

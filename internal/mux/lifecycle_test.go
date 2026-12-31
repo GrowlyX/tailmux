@@ -3,9 +3,12 @@ package mux
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 func TestCloseWithoutSuccessfulStart(t *testing.T) {
@@ -48,5 +51,27 @@ func TestCloseWithoutSuccessfulStart(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+// A tailnet's alias is routed to it before it has started, and after a
+// start that failed: lookups and pings must fail then, not crash.
+func TestNotStarted(t *testing.T) {
+	cfg := &Config{StateDir: t.TempDir(), Tailnets: []TailnetConfig{{Name: "lab"}}}
+	if err := cfg.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	m := New(cfg, Options{MemStore: true})
+	defer m.Close()
+	ctx := t.Context()
+	if _, err := m.Resolve(ctx, "db.lab"); err == nil || IsNotFound(err) {
+		t.Errorf("Resolve = %v, want an error worth retrying", err)
+	}
+	tn := m.Tailnet("lab")
+	if _, err := tn.QueryDNS(ctx, "db.lab", dnsmessage.TypeTXT); err == nil {
+		t.Error("QueryDNS: no error")
+	}
+	if err := tn.Ping(ctx, netip.MustParseAddr("100.64.0.1")); err == nil {
+		t.Error("Ping: no error")
 	}
 }
