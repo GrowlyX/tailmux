@@ -86,6 +86,7 @@ final class Phone {
 
     func connectVPN() {
         guard let manager else { return }
+        vpnError = nil
         stopInApp()
         do {
             try manager.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)])
@@ -155,7 +156,7 @@ final class Phone {
                 guard let self else { return }
                 let before = self.vpnStatus
                 self.vpnStatus = self.manager?.connection.status ?? .invalid
-                if self.vpnStatus == .connected { self.vpnError = nil }
+                if [.connecting, .connected].contains(self.vpnStatus) { self.vpnError = nil }
                 if self.vpnStatus == .disconnected, before != .disconnected { self.explainStop() }
             }
         }
