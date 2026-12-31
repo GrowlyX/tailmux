@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 lab=${LAB_CONFIG:-/tmp/lab.json}
 device=${SIM_DEVICE:-iPhone 18 Pro}
 mac_api=${MAC_API:-127.0.0.1:21056}
-tests=${*:-testOnThisIPhone testOnMyMac}
+tests=${*:-testOnThisIPhone testFiles testOnMyMac}
 
 [ -f "$lab" ] || { echo "no lab config at $lab (set LAB_CONFIG)" >&2; exit 1; }
 curl -sf "http://$mac_api/status" >/dev/null || { echo "no lab daemon at $mac_api" >&2; exit 1; }

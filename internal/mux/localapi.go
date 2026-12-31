@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 
+	"tailscale.com/client/local"
 	"tailscale.com/client/tailscale/apitype"
 )
 
@@ -21,9 +22,7 @@ func (m *Mux) serveLocalAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no tailnet "+r.PathValue("name"), http.StatusNotFound)
 		return
 	}
-	t.startMu.Lock()
-	lc := t.lc
-	t.startMu.Unlock()
+	lc := t.LocalClient()
 	if lc == nil {
 		http.Error(w, t.cfg.Name+" hasn't started", http.StatusServiceUnavailable)
 		return
@@ -45,4 +44,12 @@ func (m *Mux) serveLocalAPI(w http.ResponseWriter, r *http.Request) {
 		FlushInterval: -1,
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// LocalClient talks to the tailnet's own node. It is nil until the node
+// has started.
+func (t *Tailnet) LocalClient() *local.Client {
+	t.startMu.Lock()
+	defer t.startMu.Unlock()
+	return t.lc
 }

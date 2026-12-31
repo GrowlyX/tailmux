@@ -27,6 +27,8 @@ func TestLab(t *testing.T) {
 	defer stop()
 	alpha, bravo, charlie, webIPs := lab.Start(t, ctx)
 
+	alpha.ShareFiles(t, ctx, "iphone")
+
 	cfg := map[string]any{
 		"state_dir": t.TempDir(),
 		"hostname":  "tailmux",

@@ -15,6 +15,7 @@ The app has four tabs:
   and the exit node. A tailnet's page has its IPs, subnet routes, Tailnet Lock
   state with the signing command, and sign-in and sign-out.
 - **Devices**: every device in every tailnet, searchable by name or IP.
+  **Files**, at the top, sends and receives files with [Taildrop](#files).
 - **Reach**: type `web.home` or `10.0.0.5:8080`. The app shows which tailnet
   tailmux picks and why, then fetches the address through tailmux.
 - **Settings**: the VPN, adding and removing tailnets, and starting over.
@@ -65,6 +66,20 @@ iOS runs one VPN at a time, so the official Tailscale app's VPN has to be off
 while tailmux's is on. iOS also stops a VPN extension that uses more than about
 50 MB. tailmux caps its Go heap at 36 MB. In the simulator, two lab tailnets
 added about 8 MB to the app's footprint, but large tailnets will use more.
+
+## Files
+
+**Devices > Files** sends photos, videos and files to your own devices and to
+those a tailnet's policy lets you send to. Received files appear there and in
+the iOS Files app, in the tailmux folder.
+
+Other devices can't send to this iPhone through a tailnet with Shields Up, which
+is on for new tailnets. Sending from the iPhone works either way.
+
+A file that arrives while the app is closed waits in the tunnel, and the Devices
+tab shows a badge once you open the app. There is no notification. Transfers run
+one at a time and stop when the VPN does. Files pass from disk to disk, so their
+size doesn't count towards the tunnel's memory limit.
 
 ## Reaching a Mac
 

@@ -47,6 +47,7 @@ struct RootView: View {
                 .tabItem { Label("Tailnets", systemImage: "circle.grid.3x3.fill") }
             NavigationStack { DevicesView().brandToolbar() }
                 .tabItem { Label("Devices", systemImage: "laptopcomputer.and.iphone") }
+                .badge(store.waitingFiles)
             NavigationStack { ReachView().brandToolbar() }
                 .tabItem { Label("Reach", systemImage: "point.3.connected.trianglepath.dotted") }
             NavigationStack { SettingsView().brandToolbar() }

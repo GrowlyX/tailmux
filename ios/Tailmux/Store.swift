@@ -115,6 +115,7 @@ final class Store {
         stats = [:]
         peers = []
         exitNodes = []
+        waitingFiles = 0
         offline = nil
         Task { await refresh(); await refreshSlow() }
     }
@@ -161,7 +162,11 @@ final class Store {
     func refreshSlow() async {
         if let p = try? await api.get("peers", as: [PeerInfo].self) { peers = p }
         if let e = try? await api.get("exit-nodes", as: ExitNodesResponse.self) { exitNodes = e.nodes ?? [] }
+        if mode == .phone, let f = try? await api.get("files", as: FilesResponse.self) { waitingFiles = f.waiting.count }
     }
+
+    /// Files other devices sent that the Files screen hasn't fetched yet.
+    var waitingFiles = 0
 
     var tailnets: [TailnetStatus] { status?.tailnets ?? [] }
     var runningCount: Int { tailnets.filter(\.running).count }

@@ -39,6 +39,14 @@ struct DevicesView: View {
         .navigationTitle("Devices")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.refreshSlow() }
+        .toolbar {
+            if store.mode == .phone {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink { FilesView() } label: { Label("Files", systemImage: "tray.full") }
+                        .accessibilityIdentifier("files")
+                }
+            }
+        }
     }
 }
 

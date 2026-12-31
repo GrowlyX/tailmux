@@ -78,6 +78,42 @@ final class EndToEndTests: XCTestCase {
         sleep(pause * 2)
     }
 
+    /// Taildrop: the lab's laptop sends a file here, and a photo goes back.
+    func testFiles() throws {
+        let alpha = try XCTUnwrap(env["LAB_ALPHA"], "LAB_ALPHA: alpha's control URL")
+        app.launch()
+        tap("get-started")
+        tap("mode-phone")
+        type("tn-name", "alpha")
+        app.buttons["Custom"].tap()
+        type("tn-server", alpha)
+        // With Shields Up nothing could send files here.
+        let shields = app.switches["tn-shields"]
+        shields.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+        XCTAssertEqual(shields.value as? String, "0")
+        tap("tn-add")
+        tap("vpn-install")
+        XCTAssertTrue(element("vpn-error").waitForExistence(timeout: 20))
+        tap("vpn-skip")
+        XCTAssertTrue(wait(element("signin-alpha"), labelContains: "devices online", timeout: 60), "alpha connects")
+        tap("finish")
+
+        app.tabBars.buttons["Devices"].firstMatch.tap() // two elements once it has a badge
+        tap("files")
+        XCTAssertTrue(app.staticTexts["hello.txt"].firstMatch.waitForExistence(timeout: 60), "the laptop's file arrives")
+        sleep(pause * 2)
+
+        tap("send-laptop.alpha")
+        app.buttons["Photos and videos"].tap()
+        let photo = app.images.matching(NSPredicate(format: "label CONTAINS[c] 'photo'")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 20), "the photo library opens")
+        photo.tap()
+        app.buttons["Add"].firstMatch.tap()
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Sent ' AND label CONTAINS 'to laptop'")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 30), "the photo is sent")
+        sleep(pause * 2)
+    }
+
     /// The app as a remote for a Mac's tailmux (the lab daemon).
     func testOnMyMac() {
         app.launch()
