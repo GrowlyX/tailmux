@@ -552,7 +552,7 @@ func (e *Engine) answerDNS(query []byte, network string) []byte {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		noV6 := e.noIPv6 != nil && e.noIPv6()
-		if noV6 && hidesIPv6(q.Type) && (q.Type != dnsmessage.TypeAAAA || !mux.IsLocalName(name)) {
+		if noV6 && hidesIPv6(q.Type) && (q.Type != dnsmessage.TypeAAAA || !e.asksLocalDNS(name)) {
 			// An empty answer, not NXDOMAIN: the name's A records stand.
 		} else if q.Type == dnsmessage.TypeA || q.Type == dnsmessage.TypeAAAA {
 			tgt, err := e.m.Resolve(ctx, name)
@@ -640,6 +640,17 @@ func (e *Engine) addrsFor(name, tailnet string, ips []netip.Addr) ([]netip.Addr,
 		}
 	}
 	return []netip.Addr{e.fake.For(name)}, 60
+}
+
+// asksLocalDNS reports whether name is one of the local network's and its
+// nameservers are known. Without them (on Windows) the OS would send the
+// lookup back here.
+func (e *Engine) asksLocalDNS(name string) bool {
+	if !mux.IsLocalName(name) {
+		return false
+	}
+	servers, _ := e.m.LocalDNS()
+	return len(servers) > 0
 }
 
 // onLink reports whether ip is on a network this machine is directly

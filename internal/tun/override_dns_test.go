@@ -121,6 +121,12 @@ func TestOverrideLocalDNS(t *testing.T) {
 	if got := aaaa(); !slices.Equal(got, lanIPv6[1:]) {
 		t.Errorf("local name's AAAA %v with IPv6 not carried, want only %v", got, lanIPv6[1:])
 	}
+	// Without the local nameservers, asking the OS would come back here.
+	m.SetLocalDNS(nil)
+	start := time.Now()
+	if as := answersOf(t, e, "scanner.home.arpa.", dnsmessage.TypeAAAA); len(as) != 0 || time.Since(start) > time.Second {
+		t.Errorf("local name's AAAA without local nameservers: %v after %v, want none at once", as, time.Since(start))
+	}
 }
 
 // lanIPv6 is an address that can leave the local network and one that can't.
