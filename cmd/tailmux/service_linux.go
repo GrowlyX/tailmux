@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
-	"path/filepath"
 	"strings"
 )
 
@@ -20,8 +19,8 @@ func systemConfigPath() string { return linuxConfig }
 
 func privileged() bool { return os.Geteuid() == 0 }
 
-// invokingUserConfig is the personal config of whoever ran sudo/pkexec.
-func invokingUserConfig() string {
+// invokingUserHome is the home of whoever ran sudo/pkexec.
+func invokingUserHome() string {
 	var u *user.User
 	if uid := os.Getenv("PKEXEC_UID"); uid != "" {
 		u, _ = user.LookupId(uid)
@@ -31,7 +30,7 @@ func invokingUserConfig() string {
 	if u == nil {
 		return ""
 	}
-	return filepath.Join(u.HomeDir, ".config", "tailmux", "config.json")
+	return u.HomeDir
 }
 
 func serviceInstall() error {
@@ -48,7 +47,7 @@ func serviceInstall() error {
 			return err
 		}
 	}
-	if err := seedSystemConfig(linuxConfig, invokingUserConfig()); err != nil {
+	if err := seedSystemConfig(linuxConfig, linuxState, invokingUserHome()); err != nil {
 		return err
 	}
 	os.MkdirAll(linuxState, 0o700)

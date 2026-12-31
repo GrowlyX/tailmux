@@ -1,18 +1,52 @@
 # Install
 
-## Homebrew (macOS, Linux)
+## macOS
+
+```sh
+brew install --cask growlyx/tap/tailmux-app
+```
+
+Or download `tailmux_<version>_universal.dmg` from
+[Releases](https://github.com/GrowlyX/tailmux/releases/latest) and drag
+tailmux to Applications. The [app](menubar.md) has the daemon and the CLI
+inside. It needs macOS 13 or later, on Apple silicon or Intel.
+
+Open it and click **Start tailmux**. macOS asks for an administrator password
+once, to install the service. `sudo tailmux service install` does the same.
+The service runs TUN mode, so every app can reach your tailnets.
+
+- **Config**: `/usr/local/etc/tailmux/config.json`, or
+  `/opt/homebrew/etc/tailmux/config.json` if the Homebrew formula left one there.
+- **State**: `var/lib/tailmux` in the same folder as `etc`.
+- **Logs**: `/Library/Logs/tailmux.log`.
+- **CLI**: the cask links `tailmux`. With the `.dmg`, link it yourself:
+  `sudo ln -s /Applications/tailmux.app/Contents/MacOS/tailmux /usr/local/bin/tailmux`.
+
+### Moving from the Homebrew formula
+
+The formula no longer builds the menu bar app. To change to the app:
+
+```sh
+sudo brew services stop tailmux    # without sudo if you started it that way
+brew uninstall tailmux
+brew install --cask growlyx/tap/tailmux-app
+```
+
+Then open tailmux and click **Start tailmux**. It uses the formula's config,
+so your tailnets and logins stay, and it removes the old `TailmuxBar.app`.
+
+## Homebrew formula (CLI and daemon; macOS, Linux)
 
 ```sh
 brew install growlyx/tap/tailmux
 tailmux setup
 ```
 
-This builds the CLI from source. On macOS it also builds the [menu bar app](menubar.md),
-which `tailmux setup` puts in `/Applications`.
+This builds the CLI from source, without the app.
 The config lives at `$(brew --prefix)/etc/tailmux/config.json` and state at
 `$(brew --prefix)/var/lib/tailmux`. The CLI and the background service share both.
 
-## Running it
+### Running it
 
 | | Command | Reaches tailnets from |
 | --- | --- | --- |
@@ -70,7 +104,7 @@ sudo tailmux service install     # systemd unit, TUN mode, config in /etc/tailmu
 tailmux service status
 ```
 
-`service install` uses the tailnets from your own `tailmux setup`, if you ran it first.
+`service install` uses the tailnets and logins from your own `tailmux setup`, if you ran it first.
 
 What tailmux needs at runtime: `ip` (iproute2) and root for TUN mode, and
 systemd for `service install` (or see [without systemd](#without-systemd)).
@@ -171,6 +205,9 @@ sudo chmod +x /etc/sv/tailmux/run && sudo ln -s /etc/sv/tailmux /var/service/
 Use `/usr/local/bin/tailmux` if you built it with `make install`.
 
 ## Uninstalling
+
+On macOS, `brew uninstall --cask tailmux-app` also removes the service. If
+you used the `.dmg`, run `sudo tailmux service uninstall` before you delete the app.
 
 Uninstalling the app on Windows, or removing a `.deb` or `.rpm` (the desktop
 app or `tailmux-cli`), also removes the service it installed (Windows asks

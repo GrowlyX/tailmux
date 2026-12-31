@@ -1,4 +1,4 @@
-//go:build !linux && !windows
+//go:build !linux && !windows && !darwin
 
 package main
 
@@ -16,16 +16,14 @@ func systemConfigPath() string {
 
 func privileged() bool { return os.Geteuid() == 0 }
 
-// On macOS, Homebrew runs the service.
 func serviceInstall() error {
-	return fmt.Errorf("on macOS use Homebrew: sudo brew services start tailmux")
+	return fmt.Errorf("no service support on this system")
 }
 
 func serviceUninstall() error {
-	return fmt.Errorf("on macOS use Homebrew: sudo brew services stop tailmux")
+	return fmt.Errorf("no service support on this system")
 }
 
 func serviceStatus() error {
-	fmt.Println("on macOS the service is managed by Homebrew: brew services list")
-	return nil
+	return fmt.Errorf("no service support on this system")
 }

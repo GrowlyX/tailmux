@@ -6,13 +6,10 @@
 tailmux bar
 ```
 
-The Homebrew install builds it. `tailmux setup` (or `tailmux bar`) copies it
-into `/Applications`, so Spotlight and Launchpad find it. That has to happen
-there: a formula's post-install step can't write outside Homebrew's prefix,
-and Spotlight and Launchpad skip symlinks. The daemon refreshes that copy
-whenever it starts on a new version, so it never goes stale. Then enable
-**Open at login** in its settings. To keep it out of `/Applications`, delete
-the copy and set `TAILMUX_NO_APPLICATIONS=1`.
+tailmux.app has the menu bar app, the daemon and the CLI inside
+([install](install.md#macos)). **Start tailmux** installs the daemon as a
+service that starts with the Mac. Enable **Open at login** in the settings to
+start the menu bar app too.
 
 - **Icon**: Tailscale's 3×3 dot grid, with one dot lit per connected tailnet.
   Dots fill in the order that draws Tailscale's "T", so five tailnets spell the
@@ -20,8 +17,8 @@ the copy and set `TAILMUX_NO_APPLICATIONS=1`.
 - **Switches**: turning a tailnet off works like `tailscale down` for that one
   tailnet. Its routes and names drop out immediately, it keeps its login, and
   tailmux remembers the choice.
-- **Updates**: a banner offers a new release, with an **Update** button. The
-  app relaunches itself after Homebrew upgrades it.
+- **Updates**: the app [updates itself](updates.md), and the daemon restarts
+  on the new version. **Check now** in the settings looks for one right away.
 - **Exit node**: the row under the tailnets shows the chosen exit node and
   opens a menu like the official app's: **None**, your own exit nodes per
   tailnet, then Mullvad by country and city, each with **Best available**
@@ -49,7 +46,7 @@ tailnets or browse devices. **All logs** opens the searchable service log.
 Press **⌘K** to find a page or device. Click a name or IP in Devices to copy
 it, or use the context menu to copy the full DNS name.
 
-To build it by hand, run `macos/build-app.sh`. It needs only the Command Line Tools.
+To build it by hand, run `macos/build-app.sh`. It needs Go and the Command Line Tools.
 
 ## API
 

@@ -6,6 +6,7 @@ import SwiftUI
 /// AppKit-backed controls) so it also renders in snapshot mode.
 struct PanelView: View {
     @ObservedObject var store: Store
+    @ObservedObject var service = Service.shared
     var snapshot = false
     // Not @State: see TailnetRow.
     @StateObject private var size = Size()
@@ -16,9 +17,10 @@ struct PanelView: View {
             if let u = store.status?.update, u.available || u.state == "installing" || u.state == "failed" {
                 UpdateBanner(info: u, store: store)
             }
-            if let offline = store.offline {
-                OfflineView(message: offline)
-            } else {
+            if store.offline != nil || service.foreignDaemon {
+                StartView(service: service, offline: store.offline != nil)
+            }
+            if store.offline == nil {
                 ThroughputChart(store: store)
                 VStack(spacing: 2) {
                     ForEach(Array(store.tailnets.enumerated()), id: \.element.id) { i, t in
@@ -474,20 +476,36 @@ struct PillSwitch: View {
     }
 }
 
-struct OfflineView: View {
-    var message: String
+struct StartView: View {
+    @ObservedObject var service: Service
+    var offline: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("The tailmux daemon isn't reachable.").font(.system(size: 12, weight: .medium))
-            Text("Start it with `tailmux up`, or `sudo brew services start tailmux` for TUN mode.")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(message).font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(2)
+            HStack {
+                Text(offline ? "tailmux isn't running" : "Another copy runs tailmux")
+                    .font(.system(size: 12, weight: .medium))
+                Spacer()
+                StartButton(service: service, label: offline ? "Start tailmux" : "Replace")
+            }
+            if let error = service.error {
+                Text(error).font(.system(size: 10)).foregroundStyle(.orange).lineLimit(3)
+            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+    }
+}
+
+struct StartButton: View {
+    @ObservedObject var service: Service
+    var label = "Start tailmux"
+
+    var body: some View {
+        Button(label) { service.install() }
+            .buttonStyle(CapsuleButton(prominent: true))
+            .disabled(service.starting)
     }
 }
 

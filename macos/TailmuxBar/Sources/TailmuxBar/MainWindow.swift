@@ -6,6 +6,7 @@ import SwiftUI
 struct MainWindow: View {
     @ObservedObject var store: Store
     @ObservedObject var manager: Manager
+    @ObservedObject var service = Service.shared
 
     var body: some View {
         GeometryReader { proxy in
@@ -26,9 +27,9 @@ struct MainWindow: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Label("The tailmux service is offline", systemImage: "exclamationmark.triangle")
                                 .font(.system(size: 17, weight: .semibold))
-                            Text("Start it with `tailmux up`, or `sudo brew services start tailmux` for TUN mode.")
                             Text(offline).font(.callout).foregroundStyle(.secondary).lineLimit(3)
-                            Button("Retry") { Task { await store.refresh() } }.buttonStyle(CapsuleButton())
+                            if let error = service.error { Text(error).font(.callout).foregroundStyle(.orange).lineLimit(3) }
+                            StartButton(service: service)
                         }.padding(24).frame(maxWidth: 440).pane()
                     } else if store.status == nil {
                         ProgressView("Connecting to tailmux…")
@@ -698,6 +699,7 @@ struct ExitPickRow: View {
 struct SettingsPage: View {
     @ObservedObject var store: Store
     @ObservedObject var manager: Manager
+    @ObservedObject var updater = Updater.shared
 
     var body: some View {
         VStack(spacing: Dashboard.gap) {
@@ -723,19 +725,21 @@ struct SettingsPage: View {
                 }
                 Section("Network") {
                     Toggle("TUN mode: reach tailnets from every app", isOn: $manager.tun)
-                    Text("Needs the service to run as root: sudo brew services start tailmux. Off leaves only the SOCKS5 and HTTP proxies.")
+                    Text("Needs the service to run as root. Off leaves only the SOCKS5 and HTTP proxies.")
                         .font(.caption).foregroundStyle(.secondary)
                     HStack {
                         Button("Repair network") { manager.repair() }
                         Text("Re-applies routes and DNS and flushes the DNS cache.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Section("Updates") {
-                    Toggle("Install updates automatically", isOn: $manager.autoUpdate)
-                    HStack {
-                        Text(updateLine).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Check now") { manager.checkForUpdates() }
+                if updater.available {
+                    Section("Updates") {
+                        Toggle("Install updates automatically", isOn: $updater.automatic)
+                        HStack {
+                            Text(updateLine).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Check now") { updater.check() }
+                        }
                     }
                 }
                 Section("App") {
