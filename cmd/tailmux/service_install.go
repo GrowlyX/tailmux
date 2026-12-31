@@ -86,8 +86,7 @@ func copyLogins(c *mux.Config, home, stateDir string) error {
 }
 
 // copyDisabled keeps the tailnets with these state directories turned off if
-// they were in from.
-// The service's own choices for other tailnets stay.
+// they were in from. The service's own choices for other tailnets stay.
 func copyDisabled(states []string, from, to string) error {
 	read := func(dir string) (off []string, err error) {
 		b, err := os.ReadFile(filepath.Join(dir, "disabled.json"))
@@ -97,7 +96,8 @@ func copyDisabled(states []string, from, to string) error {
 		if err != nil {
 			return nil, err
 		}
-		return off, json.Unmarshal(b, &off)
+		err = json.Unmarshal(b, &off)
+		return off, err
 	}
 	before, err := read(from)
 	if err != nil {
