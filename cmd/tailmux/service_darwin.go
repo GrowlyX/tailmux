@@ -77,25 +77,32 @@ func shareConfig(config string, uid int) error {
 }
 
 // takeOverConfig gets a config ready that may be older than the service: the
-// Homebrew formula's, which starts out in proxy mode. The first install turns
-// TUN mode on, as in a new config. Later ones leave that to the user. It
-// returns where the logins are: the config's own state_dir, else stateDir.
-func takeOverConfig(path, stateDir, home string, first bool) (string, error) {
+// Homebrew formula's. That one starts out in proxy mode, so the first install
+// turns TUN mode on, as in a new config. Later ones leave that to the user.
+// Logins in a state_dir of its own are copied to stateDir, as those of a
+// user's config are: root shouldn't write where the user can put links.
+func takeOverConfig(path, stateDir, home string, first bool) error {
 	c, err := mux.ReadConfig(path)
 	if err != nil {
-		return "", err
+		return err
 	}
-	if first && !c.TUN.Enabled {
-		c.TUN.Enabled = true
-		if err := c.Save(path); err != nil {
-			return "", err
+	turnOn, move := first && !c.TUN.Enabled, c.StateDir != ""
+	if !turnOn && !move {
+		return nil
+	}
+	if move {
+		c.PinStates()
+		if err := copyLogins(c, home, stateDir); err != nil {
+			return fmt.Errorf("copy logins: %w", err)
 		}
+		fmt.Printf("logins from %s are now in %s\n", c.StateDir, stateDir)
+		c.StateDir = ""
+	}
+	if turnOn {
+		c.TUN.Enabled = true
 		fmt.Printf("turned TUN mode on in %s\n", path)
 	}
-	if rest, ok := strings.CutPrefix(c.StateDir, "~/"); ok {
-		return filepath.Join(home, rest), nil
-	}
-	return cmpOr(c.StateDir, stateDir), nil
+	return c.Save(path)
 }
 
 func launchDaemon(bin, config, stateDir string) string {
@@ -160,7 +167,7 @@ func serviceInstall() error {
 	}
 	plist := daemonPlist(darwinLabel)
 	_, err = os.Stat(plist)
-	if stateDir, err = takeOverConfig(config, stateDir, u.HomeDir, os.IsNotExist(err)); err != nil {
+	if err := takeOverConfig(config, stateDir, u.HomeDir, os.IsNotExist(err)); err != nil {
 		return err
 	}
 	if err := shareConfig(config, uid); err != nil {
@@ -216,7 +223,7 @@ func serviceUninstall() error {
 	if err := removeDaemon(darwinLabel); err != nil {
 		return err
 	}
-	fmt.Printf("service removed; %s and the logins are kept\n", systemConfigPath())
+	fmt.Printf("service removed; %s and %s are kept\n", systemConfigPath(), systemStateDir())
 	return nil
 }
 

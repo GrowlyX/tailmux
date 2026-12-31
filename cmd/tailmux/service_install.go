@@ -79,5 +79,17 @@ func copyLogins(c *mux.Config, home, stateDir string) error {
 			return err
 		}
 	}
-	return nil
+	// Tailnets that are turned off stay off.
+	const disabled = "disabled.json"
+	if _, err := os.Stat(filepath.Join(stateDir, disabled)); err == nil {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(from, disabled))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(stateDir, disabled), b, 0o600)
 }

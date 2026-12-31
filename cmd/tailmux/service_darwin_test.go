@@ -11,31 +11,58 @@ import (
 
 func TestTakeOverConfig(t *testing.T) {
 	for _, tc := range []struct {
-		name, config string
-		first        bool
-		tun          bool
-		stateDir     string
+		name       string
+		first, tun bool
+		state      string // state_dir in the config, below the user's home
+		have       string // a login the service has already
+		want       string
 	}{
-		{"formula in proxy mode", `{"tailnets":[{"name":"work"}],"tun":{"enabled":false}}`, true, true, "/service"},
-		{"TUN turned off since", `{"tailnets":[{"name":"work"}],"tun":{"enabled":false}}`, false, false, "/service"},
-		{"own state_dir", `{"tailnets":[{"name":"work"}],"state_dir":"/data/tailmux"}`, true, true, "/data/tailmux"},
-		{"own state_dir at home", `{"tailnets":[{"name":"work"}],"state_dir":"~/tailmux"}`, false, false, "/Users/me/tailmux"},
+		{name: "formula in proxy mode", first: true, tun: true},
+		{name: "TUN turned off since"},
+		{name: "own state_dir", first: true, tun: true, state: "Work & home", want: "old"},
+		{name: "own state_dir, logged in again since", state: "tailmux", have: "new", want: "new"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "config.json")
-			if err := os.WriteFile(path, []byte(tc.config), 0o600); err != nil {
+			home, stateDir := t.TempDir(), t.TempDir()
+			login := func(dir, content string) {
+				t.Helper()
+				if err := os.MkdirAll(filepath.Join(dir, "work"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "work", "tailscaled.state"), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			c := mux.Config{Tailnets: []mux.TailnetConfig{{Name: "Work"}}}
+			if tc.state != "" {
+				c.StateDir = "~/" + tc.state
+				login(filepath.Join(home, tc.state), "old")
+				if err := os.WriteFile(filepath.Join(home, tc.state, "disabled.json"), []byte(`["Work"]`), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tc.have != "" {
+				login(stateDir, tc.have)
+			}
+			path := filepath.Join(home, "config.json")
+			if err := c.Save(path); err != nil {
 				t.Fatal(err)
 			}
-			stateDir, err := takeOverConfig(path, "/service", "/Users/me", tc.first)
-			if err != nil || stateDir != tc.stateDir {
-				t.Errorf("state dir %q, %v, want %q", stateDir, err, tc.stateDir)
+			if err := takeOverConfig(path, stateDir, home, tc.first); err != nil {
+				t.Fatal(err)
 			}
-			c, err := mux.ReadConfig(path)
+			got, err := mux.ReadConfig(path)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c.TUN.Enabled != tc.tun || len(c.Tailnets) != 1 {
-				t.Errorf("config: %+v, want TUN %v", c, tc.tun)
+			if got.TUN.Enabled != tc.tun || got.StateDir != "" || len(got.Tailnets) != 1 {
+				t.Errorf("config: %+v, want TUN %v and no state_dir", got, tc.tun)
+			}
+			if b, _ := os.ReadFile(filepath.Join(stateDir, "work", "tailscaled.state")); string(b) != tc.want {
+				t.Errorf("login %q, want %q", b, tc.want)
+			}
+			if _, err := os.Stat(filepath.Join(stateDir, "disabled.json")); (err == nil) != (tc.state != "") {
+				t.Errorf("disabled.json: %v", err)
 			}
 		})
 	}
