@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"runtime/debug"
@@ -124,7 +123,6 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 			starting.stop()
 		}
 	}()
-	log.SetOutput(io.Discard) // Login links must stay out of shared files.
 	m := mux.New(cfg, mux.Options{ResolveAuthKey: lookupKey})
 	m.ConfigPath = path
 	inst.m = m

@@ -179,6 +179,8 @@ final class Phone {
     func startInApp() {
         guard !inAppRunning, PhoneConfig.exists else { return }
         inAppError = nil
+        DiagnosticLog.open()
+        DiagnosticLog.write("app: starting tailmux in the app")
         do { try PhoneConfig.migrate() } catch { inAppError = error.localizedDescription; return }
         let err = Shared.configURL.path.withCString { TailmuxStart(UnsafeMutablePointer(mutating: $0), -1, nil, nil) }
         if let err {
