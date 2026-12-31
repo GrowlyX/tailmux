@@ -18,10 +18,13 @@ var exitRoutes = []netip.Prefix{
 	netip.MustParsePrefix("::/1"), netip.MustParsePrefix("8000::/1"),
 }
 
-// setExitRoutes adds or removes exitRoutes with add/del. Only IPv4 errors
-// count: a TUN without IPv6 can't take the IPv6 halves.
-func setExitRoutes(on bool, add, del func(netip.Prefix) error) error {
+// setExitRoutes adds or removes exitRoutes with add/del, and reports
+// whether both IPv6 halves went in. Only IPv4 errors count: a TUN
+// without IPv6 can't take the IPv6 halves, and the caller then keeps
+// IPv6 addresses out of DNS answers instead (see Engine.noIPv6).
+func setExitRoutes(on bool, add, del func(netip.Prefix) error) (v6 bool, err error) {
 	var errs []error
+	v6 = on
 	for _, p := range exitRoutes {
 		f := del
 		if on {
@@ -31,9 +34,10 @@ func setExitRoutes(on bool, add, del func(netip.Prefix) error) error {
 			if p.Addr().Is4() {
 				errs = append(errs, fmt.Errorf("%s: %w", p, err))
 			} else {
+				v6 = false
 				log.Printf("tun: exit node: no IPv6 route %s: %v", p, err)
 			}
 		}
 	}
-	return errors.Join(errs...)
+	return v6, errors.Join(errs...)
 }

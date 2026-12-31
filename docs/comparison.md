@@ -141,7 +141,7 @@ prints the `tailscale lock sign` command ([setup](setup.md#tailnet-lock)).
 
 ### Which platforms?
 
-macOS (Homebrew, with a menu bar app), Windows (installer with a tray app)
+macOS (`.dmg` or Homebrew, with a menu bar app), Windows (installer with a tray app)
 and Linux (`.deb`, `.rpm`, AppImage, Alpine, Arch, or from source). See
 [install](install.md).
 

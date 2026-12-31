@@ -17,12 +17,6 @@ class Tailmux < Formula
     ]
     system "go", "build", *std_go_args(ldflags:), "./cmd/tailmux"
     (pkgshare/"config.example.json").write Utils.safe_popen_read(bin/"tailmux", "example-config")
-
-    if OS.mac?
-      # The menu bar app. Plain SwiftPM, so the Command Line Tools suffice.
-      system "macos/build-app.sh", buildpath/"app", version.to_s
-      prefix.install buildpath/"app/TailmuxBar.app"
-    end
   end
 
   # Seeds a starter config once; never overwrites your edits.
@@ -50,10 +44,9 @@ class Tailmux < Formula
     if OS.mac?
       s += <<~EOS
 
-        Menu bar app: `tailmux setup` (or `tailmux bar`) puts TailmuxBar.app
-        in /Applications, and tailmux keeps that copy current on upgrades.
-        Open it from Spotlight or Launchpad, then enable "Open at login"
-        in its settings.
+        This formula has only the CLI and the daemon. The Mac app has both
+        inside, and it updates itself:
+          brew install --cask growlyx/tap/tailmux-app
       EOS
     end
     s
@@ -71,6 +64,5 @@ class Tailmux < Formula
     (testpath/"config.json").write shell_output("#{bin}/tailmux example-config")
     output = shell_output("#{bin}/tailmux status -config #{testpath}/config.json 2>&1", 1)
     assert_match "is `tailmux up` running?", output
-    assert_predicate prefix/"TailmuxBar.app/Contents/MacOS/TailmuxBar", :executable? if OS.mac?
   end
 end

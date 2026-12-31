@@ -62,38 +62,24 @@ final class Store: ObservableObject {
         }
     }
 
-    /// Homebrew upgrades the app together with the daemon. Once the
-    /// daemon is running a version this app isn't, relaunch from the
-    /// installed bundle that matches it: this one's own location first.
-    /// The daemon refreshes the /Applications copy in the background as
-    /// it starts, so give that a while before falling back to Homebrew's.
+    /// The daemon restarts by itself when this app is replaced, for example
+    /// by `brew upgrade`. Relaunch to match it.
     private func relaunchIfUpgraded(daemonVersion: String?) {
-        guard let dv = daemonVersion, dv != "dev", !relaunching,
-              let mine = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-              mine != dv, mine != "ci", !mine.hasPrefix("0.0.0")
-        else { upgradeSeen = nil; return }
-        let seen = upgradeSeen ?? Date()
-        upgradeSeen = seen
-        var candidates = [Bundle.main.bundlePath, "/Applications/TailmuxBar.app"]
-        if Date().timeIntervalSince(seen) > 30 {
-            candidates += ["/opt/homebrew/opt/tailmux/TailmuxBar.app", "/usr/local/opt/tailmux/TailmuxBar.app"]
-        }
-        for path in candidates {
-            guard let info = NSDictionary(contentsOfFile: path + "/Contents/Info.plist"),
-                  info["CFBundleShortVersionString"] as? String == dv
-            else { continue }
-            relaunching = true
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-            p.arguments = ["-n", path]
-            try? p.run()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { NSApp.terminate(nil) }
-            return
-        }
+        let path = Bundle.main.bundlePath
+        guard let dv = daemonVersion, !relaunching,
+              let mine = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String, mine != dv,
+              let installed = NSDictionary(contentsOfFile: path + "/Contents/Info.plist"),
+              installed["CFBundleShortVersionString"] as? String == dv
+        else { return }
+        relaunching = true
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        p.arguments = ["-n", path]
+        try? p.run()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { NSApp.terminate(nil) }
     }
 
     private var relaunching = false
-    private var upgradeSeen: Date?
 
     func setEnabled(_ name: String, _ on: Bool) {
         pending.insert(name)

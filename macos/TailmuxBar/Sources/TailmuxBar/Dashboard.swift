@@ -75,7 +75,7 @@ struct DashboardToolbar: View {
             .buttonStyle(.plain).disabled(refreshing.on).help("Refresh")
             .keyboardShortcut("r")
         }
-        .padding(.leading, 84) // space for the window controls
+        .padding(.leading, 92) // space for the window controls
         .padding(.trailing, 12)
         .frame(height: height)
         .overlay {
@@ -130,7 +130,10 @@ private struct JumpSheet: View {
     }
 
     func choose(_ result: Result) {
-        if result.page == .devices { manager.query = result.peer?.alias ?? "" }
+        if result.page == .devices {
+            manager.query = result.peer?.alias ?? ""
+            manager.deviceTailnet = nil
+        }
         manager.page = result.page
         dismiss()
     }

@@ -236,6 +236,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             }
         }
         if t.exit {
+            // Both families: tun.StartOn counts on IPv6 going in too.
             v4.append(.default())
             v6.append(.default())
         }

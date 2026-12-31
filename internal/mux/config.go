@@ -114,6 +114,10 @@ type TailnetConfig struct {
 	// tailnet this machine only connects out to, such as an employer's
 	// or a client's. Outgoing connections are unaffected.
 	ShieldsUp bool `json:"shields_up,omitempty"`
+	// NoDNSOverride ignores the tailnet's "Override local DNS": names no
+	// tailnet claims keep using the system's DNS. Its MagicDNS names,
+	// split-DNS domains and subnets still work.
+	NoDNSOverride bool `json:"no_dns_override,omitempty"`
 }
 
 // checkInbound rejects inbound settings that contradict each other:

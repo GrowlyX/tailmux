@@ -3,9 +3,9 @@ package main
 import "fmt"
 
 // `tailmux service install|uninstall|status` sets tailmux up as a system
-// service on Linux (systemd) and Windows (the service manager), running
-// as root/SYSTEM so TUN mode works. The desktop apps run it elevated.
-// macOS uses Homebrew's services instead.
+// service on Linux (systemd), macOS (launchd) and Windows (the service
+// manager), running as root/SYSTEM so TUN mode works. The desktop apps run
+// it elevated.
 
 func runService(args []string) error {
 	if len(args) == 0 {
