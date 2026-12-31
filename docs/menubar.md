@@ -27,8 +27,9 @@ start the menu bar app too.
   leaves through it; the local network stays direct. In TUN mode that covers
   every app, in proxy mode only apps using the proxy. If the exit node can't
   be used, the row turns orange with the reason, and that traffic is blocked
-  rather than sent direct. The main window's **Exit node** page lists every
-  node with search by name, country or city.
+  rather than sent direct. The main window's **Exit node** page draws the
+  path traffic takes, and picks a device, a country, or one of its cities or
+  servers.
 - **Charts**: two minutes of per-tailnet throughput, plus a sparkline and the
   current rate on each row. Hover a row for its routes and byte totals.
 
@@ -43,8 +44,13 @@ Click the gear in the panel to open the dashboard. The overview shows the
 last two minutes of traffic, one color per tailnet. Click a gauge to manage
 tailnets or browse devices. **All logs** opens the searchable service log.
 
-Press **⌘K** to find a page or device. Click a name or IP in Devices to copy
-it, or use the context menu to copy the full DNS name.
+**Tailnets** shows one card per tailnet: a dot per device, lit when it's
+online, and its live traffic. A tailnet that needs a login or a signature says
+so on its card. Click the dots to see its devices.
+
+Press **⌘K** to find a page or device. Click a device in Devices to copy its
+name, or its IP to copy that; the context menu has the full DNS name. The tiles
+narrow the list to one tailnet, and offline devices fold away under each.
 
 To build it by hand, run `macos/build-app.sh`. It needs Go and the Command Line Tools.
 

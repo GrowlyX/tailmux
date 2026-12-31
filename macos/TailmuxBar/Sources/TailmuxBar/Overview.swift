@@ -146,11 +146,11 @@ private struct Meter: View {
                     Circle().trim(from: 0, to: 0.83 * CGFloat(count) / CGFloat(max(total, 1)))
                         .stroke(color, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                         .rotationEffect(.degrees(120)).frame(width: 65, height: 65)
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
-                        Text("\(count)").font(.system(size: 18, weight: .semibold)).foregroundStyle(color)
-                        Text("/ \(total)").font(.system(size: 12)).foregroundStyle(Dashboard.muted)
+                    VStack(spacing: -1) {
+                        Text("\(count)").font(.system(size: 20, weight: .semibold)).foregroundStyle(color)
+                        Text("of \(total)").font(.system(size: 10)).foregroundStyle(Dashboard.muted)
                     }
-                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65).padding(2).background(Dashboard.pane)
+                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).frame(width: 46)
                 }
                 .frame(maxWidth: .infinity)
             }

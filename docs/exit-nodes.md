@@ -37,7 +37,7 @@ same picker, with Mullvad's nodes grouped by country and city.
 **If the exit node can't be used, nothing leaks.** That covers the device going
 away, its tailnet being switched off or logged out, and reconnecting after sleep.
 Traffic that would have gone through the exit node fails instead of going direct.
-`tailmux status` says why. Choose **None** (or `tailmux exit-node off`) to go
+`tailmux status` says why. Choose **None**, or **Direct** in the Mac app (or `tailmux exit-node off`) to go
 direct again.
 
 ## TUN mode

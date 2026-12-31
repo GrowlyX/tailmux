@@ -81,6 +81,22 @@ struct PeerInfo: Decodable, Identifiable, Hashable {
     var ips: [String]?
     var online: Bool
     var routes: [String]?
+    var os: String?
+    /// Unix time; only for offline devices, and only from newer daemons.
+    var lastSeen: Double?
+
+    /// "3d ago", or "Offline" when the daemon doesn't say.
+    var lastSeenText: String {
+        guard let lastSeen else { return "Offline" }
+        let minutes = Int(Date().timeIntervalSince1970 - lastSeen) / 60
+        switch minutes {
+        case ..<1: return "Just now"
+        case ..<60: return "\(minutes)m ago"
+        case ..<1440: return "\(minutes / 60)h ago"
+        case ..<86400: return "\(minutes / 1440)d ago"
+        default: return "\(minutes / 43200)mo ago"
+        }
+    }
 }
 
 /// Where an exit node is. Set for Mullvad nodes; every field may be absent.
