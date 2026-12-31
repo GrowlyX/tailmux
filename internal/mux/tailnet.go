@@ -658,8 +658,8 @@ func (t *Tailnet) setEnabled(ctx context.Context, on bool) error {
 	t.mu.Lock()
 	t.stopErr, t.lastErr = "", "" // if it stops again, the backend says why again
 	t.mu.Unlock()
-	if t.lc != nil {
-		if _, err := t.lc.EditPrefs(ctx, &ipn.MaskedPrefs{
+	if lc, err := t.client(); err == nil {
+		if _, err := lc.EditPrefs(ctx, &ipn.MaskedPrefs{
 			Prefs:          ipn.Prefs{WantRunning: on},
 			WantRunningSet: true,
 		}); err != nil {

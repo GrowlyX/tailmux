@@ -95,6 +95,13 @@ func New(cfg *Config, o Options) *Mux {
 		m.tailnets = append(m.tailnets, t)
 		m.byName[tc.Name] = t
 	}
+	if o.StartInTurn {
+		// Before anyone can switch them: Start takes a while.
+		disabled := m.loadDisabled()
+		for _, t := range m.tailnets {
+			t.disabled.Store(disabled[t.cfg.State])
+		}
+	}
 	if cfg.ExitNode != nil {
 		e := *cfg.ExitNode
 		m.exitCfg.Store(&e)
@@ -145,7 +152,6 @@ func (m *Mux) Start(ctx context.Context) error {
 // startInTurn is Start for Options.StartInTurn. A tailnet that doesn't
 // connect holds up the ones after it for startWait at most.
 func (m *Mux) startInTurn(ctx context.Context, list []*Tailnet) error {
-	disabled := m.loadDisabled()
 	var errs []error
 	for i, t := range list {
 		if ctx.Err() != nil {
@@ -156,7 +162,7 @@ func (m *Mux) startInTurn(ctx context.Context, list []*Tailnet) error {
 		}
 		err := t.start(ctx)
 		errs = append(errs, err)
-		if disabled[t.cfg.State] && t.lc != nil {
+		if !t.Enabled() { // as saved, or as switched since
 			errs = append(errs, t.setEnabled(ctx, false))
 		} else if err == nil && i < len(list)-1 {
 			t.settle(ctx)

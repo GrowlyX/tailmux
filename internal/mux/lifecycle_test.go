@@ -102,8 +102,13 @@ func TestStartInTurn(t *testing.T) {
 		{Name: "first", ControlURL: first.URL, Ephemeral: true},
 		{Name: "down", ControlURL: "http://127.0.0.1:1", Ephemeral: true}, // nothing listens there
 		{Name: "last", ControlURL: last.URL, Ephemeral: true},
+		{Name: "late", ControlURL: last.URL, Ephemeral: true},
 	}}
 	if err := cfg.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	// Switches count while the tailnets before them still start.
+	if err := os.WriteFile(filepath.Join(cfg.StateDir, "disabled.json"), []byte(`["last"]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	m := New(cfg, Options{MemStore: true, StartInTurn: true})
@@ -122,6 +127,11 @@ func TestStartInTurn(t *testing.T) {
 	if !running("first") {
 		t.Error("the second tailnet started before the first was running")
 	}
+	for name, on := range map[string]bool{"late": false, "last": true} {
+		if err := m.SetEnabled(ctx, name, on); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for !m.Tailnet("last").hasStarted() {
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -137,6 +147,9 @@ func TestStartInTurn(t *testing.T) {
 		}
 		return nil
 	})
+	if tn := m.Tailnet("late"); tn.Enabled() || running("late") {
+		t.Error("a tailnet switched off before its turn is on")
+	}
 	if running("down") {
 		t.Error("a tailnet without a control server is running")
 	}
