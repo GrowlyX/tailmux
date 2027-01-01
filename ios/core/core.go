@@ -230,6 +230,22 @@ func TailmuxDisableLogUploads() {
 	mux.DisableLogUploads("log uploads are off. Turn on Settings > Data use > Send logs to Tailscale, then restart tailmux.")
 }
 
+// TailmuxIdle is how many seconds nothing has used the tailnets, or 0 while
+// tailmux is stopped.
+//
+//export TailmuxIdle
+func TailmuxIdle() C.double {
+	mu.Lock()
+	defer mu.Unlock()
+	if running == nil {
+		return 0
+	}
+	if running.files.Busy() {
+		running.m.Touch()
+	}
+	return C.double(running.m.IdleFor().Seconds())
+}
+
 //export TailmuxRepair
 func TailmuxRepair() {
 	mu.Lock()

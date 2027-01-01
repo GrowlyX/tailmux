@@ -16,6 +16,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private var retries = 0
     private var asleep = false
     private var force = false
+    private var idleTimer: DispatchSourceTimer?
+    /// Looking up a hostname would start the VPN again on this network.
+    private var wakes = false
     private let applyQueue = DispatchQueue(label: "tailmux.settings")
 
     override func startTunnel(options: [String: NSObject]?) async throws {
@@ -69,6 +72,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     let rule = active == .wifi ? config.wifi :
                         (active == .cellular ? config.cellular : DemandRules.Interface())
                     DiagnosticLog.write("tunnel: network is \(active.map { "\($0)" } ?? "offline")")
+                    // Only Wi-Fi and cellular have rules that wait for a hostname.
+                    self.wakes = config.enabled && (active == .wifi || active == .cellular) && !config.domains(rule).isEmpty
                     let keep = rule.action == .ignore && !config.detect
                     switch self.pathState.update(active, keepSelection: keep) {
                     case .initial:
@@ -105,6 +110,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             defer { free(err) }
             throw tunnelError(String(cString: err))
         }
+        if let minutes = config.idle { applyQueue.sync { watchIdle(minutes) } }
     }
 
     override func stopTunnel(with reason: NEProviderStopReason) async {
@@ -113,7 +119,24 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         TailmuxStop()
     }
 
+    /// Ends the tunnel once nothing has used it for a while. Only where a
+    /// hostname starts it again: an Always rule would do so right away.
+    private func watchIdle(_ minutes: Int) {
+        guard monitor != nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: applyQueue)
+        timer.schedule(deadline: .now() + 30, repeating: 30, leeway: .seconds(10))
+        timer.setEventHandler { [weak self] in
+            guard let self, self.wakes, !self.asleep, TailmuxIdle() >= Double(minutes * 60) else { return }
+            DiagnosticLog.write("tunnel: ending: not used for \(minutes) minutes")
+            self.end(nil)
+        }
+        timer.resume()
+        idleTimer = timer
+    }
+
     private func clear() {
+        idleTimer?.cancel()
+        idleTimer = nil
         monitor?.cancel()
         monitor = nil
         pathState = DemandPath()
@@ -161,9 +184,13 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     private func fail(_ message: String) {
         DiagnosticLog.write("tunnel: ending: \(message)")
+        end(tunnelError(message))
+    }
+
+    private func end(_ error: NSError?) {
         clear()
         TailmuxStop()
-        cancelTunnelWithError(tunnelError(message))
+        cancelTunnelWithError(error)
     }
 
     private func received(_ json: String) {

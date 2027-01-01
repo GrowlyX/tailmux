@@ -250,6 +250,10 @@ func (t *Tailnet) watch(ctx context.Context) {
 				if n.State != nil {
 					state = *n.State
 				}
+				//nolint:staticcheck // Its replacement only reports files that have arrived.
+				if len(n.IncomingFiles) > 0 {
+					t.traffic.touch() // said every second while one comes in
+				}
 				if n.State != nil && *n.State == ipn.Running {
 					// Came back up. The bus reports every transition,
 					// which a poll of the status can miss.
@@ -653,6 +657,7 @@ func (t *Tailnet) Dial(ctx context.Context, network, addr string) (net.Conn, err
 	if err := t.notUp(); err != nil {
 		return nil, err
 	}
+	t.traffic.touch()
 	c, err := t.srv.Dial(ctx, network, addr)
 	if err != nil {
 		return nil, err
@@ -667,6 +672,7 @@ func (t *Tailnet) Ping(ctx context.Context, ip netip.Addr) error {
 	if err := t.notUp(); err != nil {
 		return err
 	}
+	t.traffic.touch()
 	res, err := t.lc.Ping(ctx, ip, tailcfg.PingICMP)
 	if err != nil {
 		return err

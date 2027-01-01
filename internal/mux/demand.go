@@ -167,6 +167,7 @@ func (m *Mux) WakeName(query string) bool {
 	if name == "" || d.blocked[name] {
 		return false
 	}
+	m.Touch() // the connection comes next
 	t := m.get(name)
 	if t == nil {
 		return false

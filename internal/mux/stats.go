@@ -21,6 +21,7 @@ const HistoryLen = 120
 type traffic struct {
 	rx, tx atomic.Uint64
 	conns  atomic.Int64
+	used   atomic.Int64 // Unix time of the last use, see Mux.IdleFor
 
 	mu             sync.Mutex
 	lastRx, lastTx uint64
@@ -70,7 +71,10 @@ func (c *countingConn) Write(b []byte) (int, error) {
 }
 
 func (c *countingConn) Close() error {
-	c.once.Do(func() { c.tr.conns.Add(-1) })
+	c.once.Do(func() {
+		c.tr.touch()
+		c.tr.conns.Add(-1)
+	})
 	return c.Conn.Close()
 }
 

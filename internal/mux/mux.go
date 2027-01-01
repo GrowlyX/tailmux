@@ -39,6 +39,7 @@ type Mux struct {
 	policyMu sync.Mutex // one SetPolicy at a time
 
 	exitConns exitConns
+	used      atomic.Int64 // Unix time, see IdleFor
 
 	localNets localNets
 
@@ -99,6 +100,7 @@ type Room interface {
 func New(cfg *Config, o Options) *Mux {
 	m := &Mux{cfg: cfg, opts: o, byName: map[string]*Tailnet{}, cache: map[string]cacheEntry{}, verbose: o.Verbose}
 	m.direct.Timeout = 15 * time.Second
+	m.Touch()
 	opts := m.tailnetOpts()
 	for i, tc := range cfg.Tailnets {
 		if o.ResolveAuthKey != nil {

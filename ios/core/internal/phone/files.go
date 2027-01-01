@@ -340,6 +340,13 @@ func (f *Files) transfers() []transfer {
 	return list
 }
 
+// Busy reports whether a transfer is under way.
+func (f *Files) Busy() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.ContainsFunc(f.list, func(t *transfer) bool { return t.State == "waiting" || t.State == "moving" })
+}
+
 func (f *Files) handled(tailnet, name string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
