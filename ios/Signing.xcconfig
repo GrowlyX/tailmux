@@ -1,0 +1,16 @@
+// Who signs the app, and the identifiers it uses. To build with your own
+// Apple account, set yours in Signing.local.xcconfig next to this file,
+// which git ignores. For example:
+//
+//     DEVELOPMENT_TEAM = ABCDE12345
+//     TAILMUX_BUNDLE_ID = com.example.tailmux
+//     TAILMUX_APP_GROUP = group.com.example.tailmux
+//
+// The packet tunnel is always TAILMUX_BUNDLE_ID.tunnel. Without a team only
+// simulator builds and unsigned builds work.
+
+DEVELOPMENT_TEAM =
+TAILMUX_BUNDLE_ID = dev.growlyx.tailmux.remote
+TAILMUX_APP_GROUP = group.dev.growlyx.tailmux
+
+#include? "Signing.local.xcconfig"

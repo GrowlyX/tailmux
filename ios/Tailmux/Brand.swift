@@ -53,35 +53,37 @@ struct Wordmark: View {
     }
 }
 
-/// The top of the Tailnets tab: the mark lit for what's connected, the
-/// wordmark, and where tailmux is running.
-struct BrandHeader: View {
+/// How many tailnets are connected, and where tailmux runs if that isn't the
+/// VPN.
+struct SummaryLine: View {
     @Environment(Store.self) private var store
     @Environment(Phone.self) private var phone
 
     var body: some View {
-        HStack(spacing: 14) {
-            DotsMark(lit: store.tailnets.filter(\.running).map { store.color(for: $0.name) }, size: 54)
-            VStack(alignment: .leading, spacing: 3) {
-                Wordmark(size: 30)
-                HStack(spacing: 6) {
-                    Circle().fill(statusColor).frame(width: 7, height: 7)
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("summary")
-                }
-            }
-            Spacer(minLength: 0)
+        HStack(spacing: 6) {
+            Circle().fill(statusColor).frame(width: 7, height: 7)
+            Text(summary)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("summary")
         }
-        .padding(.vertical, 6)
     }
 
-    private var subtitle: String {
+    private var inVPN: Bool { store.mode == .phone && phone.vpnInstalled }
+
+    private var summary: String {
+        if inVPN && !phone.vpnConnected {
+            switch phone.vpnStatus {
+            case .connecting, .reasserting: return "Connecting…"
+            case .disconnecting: return "Stopping…"
+            default: return "Off"
+            }
+        }
         if store.status == nil {
             return store.offline != nil ? "Not reachable" : "Connecting…"
         }
         let n = store.tailnets.count
+        if inVPN { return "\(store.runningCount) of \(n) tailnets connected" }
         var s = "\(store.runningCount) of \(n) connected"
         switch store.mode {
         case .phone: s += " · " + phone.where_
@@ -92,28 +94,8 @@ struct BrandHeader: View {
     }
 
     private var statusColor: Color {
+        if inVPN && !phone.vpnConnected { return phone.vpnOn ? .orange : .secondary }
         if store.status == nil { return store.offline != nil ? .red : .secondary }
-        if store.mode == .phone && phone.vpnInstalled && !phone.vpnConnected { return .orange }
         return store.runningCount > 0 ? .green : .orange
     }
-}
-
-/// A smaller wordmark for other screens' navigation bars.
-struct BrandToolbar: ViewModifier {
-    func body(content: Content) -> some View {
-        content.toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                HStack(spacing: 6) {
-                    DotsMark(size: 22)
-                    Wordmark(size: 17)
-                }
-                .fixedSize()
-                .padding(.horizontal, 6)
-            }
-        }
-    }
-}
-
-extension View {
-    func brandToolbar() -> some View { modifier(BrandToolbar()) }
 }

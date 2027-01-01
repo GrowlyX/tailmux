@@ -2,7 +2,6 @@ import SwiftUI
 
 struct DemandView: View {
     @Environment(Phone.self) private var phone
-    @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State var rules: DemandRules
 
@@ -23,73 +22,121 @@ struct DemandView: View {
             Section {
                 Toggle("VPN On Demand", isOn: $rules.enabled).accessibilityIdentifier("vpn-on-demand")
             } footer: {
-                Text("Turning the VPN off in tailmux also turns off On Demand. Saved rules apply on the next VPN connection.")
+                Text("Connects tailmux by itself. Always, Only On and Except On pause while you have the VPN off in tailmux. After using another app's VPN, turn tailmux on once to bring all rules back.")
             }
             if rules.enabled {
-                interface("Wi-Fi", $rules.wifi, wifi: true)
-                interface("Cellular", $rules.cellular, wifi: false)
-                if rules.canDetect {
-                    Section("MagicDNS") {
-                        Toggle("Detect MagicDNS hostnames", isOn: $rules.detect)
-                        Text("On Do Nothing interfaces, a lookup can wake the matching tailnet. Sign in first to learn its suffix. Some apps cache DNS or skip the system resolver.")
-                        ForEach(names, id: \.self) { name in
-                            LabeledContent(name, value: rules.suffixes[name] ?? "Suffix unknown")
+                Section {
+                    interface("Wi-Fi", symbol: "wifi", $rules.wifi, wifi: true)
+                    interface("Cellular", symbol: "antenna.radiowaves.left.and.right", $rules.cellular, wifi: false)
+                } header: {
+                    Text("Connect automatically on")
+                } footer: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Changes apply the next time the VPN connects. An exit node also keeps its tailnet connected.")
+                        if !valid {
+                            Text("Enter Wi-Fi names where required and select a tailnet for each active rule. Detection needs a unique, known suffix.")
+                                .foregroundStyle(.red)
                         }
                     }
                 }
-                if !valid {
-                    Text("Enter Wi-Fi names where required and select a tailnet for each active rule. Detection needs a unique, known suffix.")
-                        .foregroundStyle(.red)
+                if rules.canDetect {
+                    Section {
+                        Toggle("Detect MagicDNS hostnames", isOn: $rules.detect)
+                        if rules.detect {
+                            ForEach(names, id: \.self) { name in
+                                LabeledContent(name, value: rules.suffixes[name] ?? "Sign in first")
+                            }
+                        }
+                    } header: {
+                        Text("MagicDNS")
+                    } footer: {
+                        Text("Where Do Nothing is selected, looking up a tailnet's hostname connects that tailnet, even after you turned the VPN off. It stays connected until the VPN stops or the network changes. This doesn't work in every app, and the first try may fail.")
+                    }
                 }
-                Text("An exit node also keeps its tailnet active. Tailnets woken by DNS stay connected for this session or until the interface changes.")
             }
             if let error = phone.vpnError { Text(error).foregroundStyle(.red) }
         }
         .navigationTitle("VPN On Demand")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             rules.suffixes = rules.suffixes.filter { names.contains($0.key) }
-            for net in store.tailnets {
-                if let suffix = net.suffix, !suffix.isEmpty { rules.suffixes[net.name] = suffix }
-            }
+            for (name, suffix) in Store.suffixes where names.contains(name) { rules.suffixes[name] = suffix }
         }
         .toolbar {
             Button("Save") {
                 Task {
-                    await phone.setOnDemand(rules.enabled, rules: rules)
+                    await phone.setOnDemand(rules.enabled, rules: rules, paused: rules.enabled && rules.connects && rules.paused == true)
                     if phone.vpnError == nil { dismiss() }
                 }
             }.disabled(!valid || phone.savingRules)
         }
     }
 
-    private func interface(_ title: String, _ rule: Binding<DemandRules.Interface>, wifi: Bool) -> some View {
-        Section(title) {
-            Picker("Connect", selection: rule.action) {
-                ForEach(DemandRules.Action.allCases.filter { wifi || !$0.usesNames }, id: \.self) { action in
-                    Text(action.rawValue).tag(action)
+    @ViewBuilder
+    private func interface(_ title: String, symbol: String, _ rule: Binding<DemandRules.Interface>, wifi: Bool) -> some View {
+        Picker(selection: rule.action) {
+            ForEach(DemandRules.Action.allCases.filter { wifi || !$0.usesNames }, id: \.self) { action in
+                Text(action.rawValue).tag(action)
+            }
+        } label: {
+            Label(title, systemImage: symbol)
+        }
+        .tint(.accentColor)
+        if wifi && rule.wrappedValue.action.usesNames {
+            TextField("Wi-Fi names, one per line", text: $rules.networks, axis: .vertical)
+                .textInputAutocapitalization(.never).autocorrectionDisabled()
+        }
+        if rule.wrappedValue.action != .never && (rule.wrappedValue.action != .ignore || rules.detect) {
+            NavigationLink {
+                DemandTailnetsView(title: title, names: names, selected: rule.selected)
+            } label: {
+                LabeledContent {
+                    Text(summary(rule.wrappedValue.selected))
+                } label: {
+                    Label { Text("Tailnets") } icon: { Image(systemName: symbol).hidden() }
                 }
+                .accessibilityLabel("Tailnets on \(title)")
             }
-            if wifi && rule.wrappedValue.action.usesNames {
-                TextField("Wi-Fi names, one per line", text: $rules.networks, axis: .vertical)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled()
-            }
-            if rule.wrappedValue.action != .never && (rule.wrappedValue.action != .ignore || rules.detect) {
+        }
+    }
+
+    private func summary(_ selected: Set<String>?) -> String {
+        guard let selected else { return "All" }
+        let chosen = names.filter(selected.contains)
+        return chosen.isEmpty ? "None" : chosen.count > 2 ? "\(chosen.count) of \(names.count)" : chosen.joined(separator: ", ")
+    }
+}
+
+/// Which tailnets a rule connects. nil is all of them.
+private struct DemandTailnetsView: View {
+    var title: String
+    var names: [String]
+    @Binding var selected: Set<String>?
+
+    var body: some View {
+        Form {
+            Section {
                 Toggle("All tailnets", isOn: Binding(
-                    get: { rule.wrappedValue.selected == nil },
-                    set: { rule.wrappedValue.selected = $0 ? nil : Set(names) }
+                    get: { selected == nil },
+                    set: { selected = $0 ? nil : Set(names) }
                 ))
-                if rule.wrappedValue.selected != nil {
+            } footer: {
+                Text("Includes tailnets you add later.")
+            }
+            if selected != nil {
+                Section {
                     ForEach(names, id: \.self) { name in
                         Toggle(name, isOn: Binding(
-                            get: { rule.wrappedValue.selected?.contains(name) == true },
+                            get: { selected?.contains(name) == true },
                             set: { on in
-                                if on { rule.wrappedValue.selected?.insert(name) }
-                                else { rule.wrappedValue.selected?.remove(name) }
+                                if on { selected?.insert(name) } else { selected?.remove(name) }
                             }
                         ))
                     }
                 }
             }
         }
+        .navigationTitle(title)
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

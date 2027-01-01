@@ -35,7 +35,7 @@ type reply struct {
 const label = `[^./\\%?#\p{Z}\p{Cc}]+`
 
 var validLabel = regexp.MustCompile("^" + label + "$")
-var allowed = regexp.MustCompile(`^(GET (status|stats|peers|exit-nodes|resolve)|PUT exit-node|POST tailnets(/` + label + `/(enable|disable|logout))?|DELETE tailnets/` + label + `)$`)
+var allowed = regexp.MustCompile(`^(GET (status|stats|peers|exit-nodes|resolve)|PUT exit-node|POST tailnets(/` + label + `/(enable|disable|logout))?|(DELETE|PATCH) tailnets/` + label + `)$`)
 
 // Reuse the daemon's JSON handlers in memory. Only origin-form requests
 // are permitted, so the proxy and LocalAPI are unreachable.
