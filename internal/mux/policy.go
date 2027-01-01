@@ -38,10 +38,16 @@ var errEphemeral = errors.New("an ephemeral tailnet's policy can't change while 
 func (m *Mux) SetPolicy(name string, p Policy) (*Tailnet, error) {
 	m.policyMu.Lock()
 	defer m.policyMu.Unlock()
-	if d := m.demand; d != nil {
-		d.Lock()
-		defer d.Unlock()
-	}
+	replaced := false
+	done := m.takeTurn()
+	defer func() {
+		if t := m.get(name); replaced && t != nil && t.up.Load() {
+			done(t)
+		} else {
+			done(nil)
+		}
+	}()
+	defer m.lockNodes()()
 	old := m.get(name)
 	if old == nil {
 		return nil, os.ErrNotExist
@@ -58,6 +64,7 @@ func (m *Mux) SetPolicy(name string, p Policy) (*Tailnet, error) {
 		if cfg.Ephemeral {
 			return nil, errEphemeral
 		}
+		replaced = true
 		var err error
 		if next, err = m.replaceNode(old, cfg); err != nil {
 			if next != nil {
@@ -85,10 +92,16 @@ func (m *Mux) SetPolicy(name string, p Policy) (*Tailnet, error) {
 }
 
 // replaceNode puts a node with cfg in old's place. It returns the new node
-// even if that didn't start, or nil if old was removed in the meantime.
+// even if that didn't start, or nil if old was removed in the meantime. A
+// paused tailnet stays paused. Called under the nodes' lock.
 func (m *Mux) replaceNode(old *Tailnet, cfg TailnetConfig) (*Tailnet, error) {
-	next := newTailnet(cfg, old.priority, tailnetOpts{stateDir: m.cfg.StateDir, verbose: m.opts.Verbose, memStore: m.opts.MemStore, pins: m.cfg.pins()}, m.rebuild)
-	next.disabled.Store(!old.Enabled())
+	next := newTailnet(cfg, old.priority, m.tailnetOpts(), m.rebuild)
+	on := old.Enabled()
+	if m.opts.Room != nil && !old.hasStarted() {
+		on = on && m.selected(cfg.Name) // its turn to start hasn't come
+	}
+	next.disabled.Store(!on)
+	next.paused.Store(old.paused.Load())
 	old.mu.Lock()
 	next.exitWant = old.exitWant
 	next.carryClaims(old)
@@ -110,12 +123,20 @@ func (m *Mux) replaceNode(old *Tailnet, cfg TailnetConfig) (*Tailnet, error) {
 	if err := old.close(); err != nil {
 		old.logf("stopping it to change its policy: %v", err)
 	}
+	m.stopped = time.Now()
 	if e := m.ExitNode(); e != nil && e.Tailnet == cfg.Name {
 		m.exitConns.closeAll()
 	}
 	// Starting a node connects it, so one that is off waits until it's
 	// turned on.
 	if ctx == nil || !next.Enabled() {
+		return next, nil
+	}
+	if !m.makeRoom(next) && !m.fits(next) { // that pauses it
+		next.mu.Lock()
+		next.snap.OverrideDNS = false // as in stopNode
+		next.mu.Unlock()
+		m.rebuild()
 		return next, nil
 	}
 	if err := next.start(ctx); err != nil {
@@ -127,9 +148,10 @@ func (m *Mux) replaceNode(old *Tailnet, cfg TailnetConfig) (*Tailnet, error) {
 
 // carryClaims gives a new node the names and routes of the one it replaces,
 // like a node that is reconnecting: until it runs, connections fail instead
-// of going to another tailnet or the internet. old.mu is held.
+// of going to another tailnet or the internet. A paused one keeps them too.
+// old.mu is held.
 func (t *Tailnet) carryClaims(old *Tailnet) {
-	if !old.snap.active() || !t.Enabled() {
+	if !old.snap.active() || (!t.Enabled() && t.paused.Load() == nil) {
 		return
 	}
 	t.snap = old.snap
@@ -153,10 +175,10 @@ func (t *Tailnet) dropClaims() {
 }
 
 // startIfOff starts a node that SetPolicy replaced while it was off.
-// Demand rules start their nodes themselves.
+// Demand rules and Options.Room start their nodes themselves.
 func (m *Mux) startIfOff(t *Tailnet) error {
 	ctx := m.lifetime()
-	if ctx == nil || m.demand != nil || t.up.Load() {
+	if ctx == nil || m.demand != nil || m.opts.Room != nil || t.up.Load() {
 		return nil
 	}
 	return t.start(ctx)

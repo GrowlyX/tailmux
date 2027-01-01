@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -28,14 +29,14 @@ func validName(name string) string {
 
 // AddTailnet joins a new tailnet now and saves it to the config.
 func (m *Mux) AddTailnet(tc TailnetConfig) (*Tailnet, error) {
-	if d := m.demand; d != nil {
-		d.Lock()
-		defer d.Unlock()
-	}
 	tc.Name = strings.ToLower(strings.TrimSpace(tc.Name))
 	if msg := validName(tc.Name); msg != "" {
 		return nil, errors.New(msg)
 	}
+	var started *Tailnet
+	done := m.takeTurn()
+	defer func() { done(started) }()
+	defer m.lockNodes()()
 	if v, ok := strings.CutPrefix(tc.AuthKey, "env:"); ok {
 		tc.AuthKey = os.Getenv(v)
 	}
@@ -71,19 +72,23 @@ func (m *Mux) AddTailnet(tc TailnetConfig) (*Tailnet, error) {
 	if m.opts.ResolveAuthKey != nil {
 		runtimeConfig.AuthKey = m.opts.ResolveAuthKey(tc.AuthKey)
 	}
-	t := newTailnet(runtimeConfig, prio, tailnetOpts{stateDir: m.cfg.StateDir, verbose: m.opts.Verbose, memStore: m.opts.MemStore, pins: m.cfg.pins()}, m.rebuild)
+	t := newTailnet(runtimeConfig, prio, m.tailnetOpts(), m.rebuild)
 	m.tailnets = append(m.tailnets, t)
 	m.byName[tc.Name] = t
 	t.disabled.Store(!m.selected(tc.Name))
 	ctx := m.ctx
 	m.tmu.Unlock()
 
+	if ctx != nil && t.Enabled() && !m.makeRoom(t) {
+		m.fits(t) // pauses it
+	}
 	if ctx != nil && t.Enabled() {
 		if err := t.start(ctx); err != nil {
 			m.dropTailnet(tc.Name)
 			t.close()
 			return nil, err
 		}
+		started = t
 	}
 	m.rebuild()
 	if err := m.editConfig(func(c *Config) {
@@ -101,10 +106,7 @@ func (m *Mux) AddTailnet(tc TailnetConfig) (*Tailnet, error) {
 // forgets its login: the device signs out, and its state directory goes,
 // so adding the tailnet back means logging in again.
 func (m *Mux) RemoveTailnet(name string) error {
-	if d := m.demand; d != nil {
-		d.Lock()
-		defer d.Unlock()
-	}
+	defer m.lockNodes()()
 	t := m.dropTailnet(name)
 	if t == nil {
 		return os.ErrNotExist
@@ -135,8 +137,19 @@ func (m *Mux) RemoveTailnet(name string) error {
 		}
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	if err := m.startIfOff(t); err != nil {
-		t.logf("starting it to log out: %v", err)
+	if m.opts.Room == nil {
+		if err := m.startIfOff(t); err != nil {
+			t.logf("starting it to log out: %v", err)
+		}
+	} else if t.lc == nil {
+		// It's off. Signing out takes a running node, if it ever logged in.
+		if _, err := os.Stat(filepath.Join(t.srv.Dir, "tailscaled.state")); err == nil {
+			if !m.hasRoom(t, false) {
+				t.logf("log out: not enough memory, so its device stays in the tailnet's list")
+			} else if err := t.start(ctx); err != nil {
+				t.logf("log out: %v", err)
+			}
+		}
 	}
 	if t.lc != nil {
 		if err := t.lc.Logout(ctx); err != nil {
@@ -154,10 +167,12 @@ func (m *Mux) RemoveTailnet(name string) error {
 // Logout signs this device out of a tailnet and starts a new login, for
 // switching accounts or recovering a login that went to the wrong one.
 func (m *Mux) Logout(ctx context.Context, name string) error {
-	if d := m.demand; d != nil {
-		d.Lock()
-		defer d.Unlock()
+	if m.opts.Room != nil { // one that is off has no node to sign out
+		if err := m.setNode(ctx, name, true); err != nil {
+			return err
+		}
 	}
+	defer m.lockNodes()()
 	t := m.get(name)
 	if t == nil {
 		return os.ErrNotExist
