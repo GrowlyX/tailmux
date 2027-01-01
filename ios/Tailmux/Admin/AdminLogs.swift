@@ -250,15 +250,18 @@ private struct StreamForm: View {
     @State var s: AdminLogStream
     @State private var minutes = ""
     @State private var aws: AdminAWSExternalID?
+    @State private var awsError: String?
     @State private var roleResult: (ok: Bool, text: String)?
 
     private var type: String { s.destinationType ?? "splunk" }
     private var byRole: Bool { s.s3AuthenticationType != "accesskey" }
+    /// A saved stream keeps the one its role trusts.
+    private var externalID: String? { [s.s3ExternalId, aws?.externalId].compactMap { $0 }.first { !$0.isEmpty } }
 
     private var valid: Bool {
         func has(_ v: String?...) -> Bool { v.allSatisfy { !($0 ?? "").isEmpty } }
         switch type {
-        case "s3": return has(s.s3Bucket, s.s3Region) && (byRole ? has(s.s3RoleArn) && aws != nil : has(s.s3AccessKeyId, s.s3SecretAccessKey))
+        case "s3": return has(s.s3Bucket, s.s3Region) && (byRole ? has(s.s3RoleArn, externalID) : has(s.s3AccessKeyId, s.s3SecretAccessKey))
         case "gcs": return has(s.gcsBucket, s.gcsCredentials)
         default: return has(s.url, s.token)
         }
@@ -289,7 +292,7 @@ private struct StreamForm: View {
             }
         }
         .onAppear { minutes = s.uploadPeriodMinutes.map { "\($0)" } ?? "" }
-        .task(id: type == "s3" && byRole) { if type == "s3" && byRole && aws == nil { aws = try? await admin.api.awsExternalID() } }
+        .task(id: type == "s3" && byRole) { if type == "s3" && byRole && aws == nil { await loadAWS() } }
     }
 
     @ViewBuilder private var s3: some View {
@@ -305,10 +308,17 @@ private struct StreamForm: View {
                 selection: Binding(get: { byRole ? "rolearn" : "accesskey" }, set: { s.s3AuthenticationType = $0 }))
         Hairline()
         if byRole {
-            if let aws {
-                ValueRow("External ID", aws.externalId ?? "", mono: true)
+            if let externalID {
+                ValueRow("External ID", externalID, mono: true)
                 Hairline()
+            }
+            if let aws {
                 ValueRow("Tailscale's account", aws.tailscaleAwsAccountId ?? "", mono: true)
+                Hairline()
+            } else if let awsError {
+                Notice(text: "Couldn't load what the role has to trust. " + awsError)
+                Button { Task { await loadAWS() } } label: { Text("Try again").font(.subheadline).foregroundStyle(Theme.fg).row() }
+                    .buttonStyle(.plain)
                 Hairline()
             }
             FormText("Role ARN", prompt: "arn:aws:iam::…:role/…", hint: "Its trust policy has to name this account and external ID.", text: text(\.s3RoleArn))
@@ -316,13 +326,13 @@ private struct StreamForm: View {
             Button {
                 Task {
                     do {
-                        try await admin.api.checkAWSRole(aws?.externalId ?? "", s.s3RoleArn ?? "")
+                        try await admin.api.checkAWSRole(externalID ?? "", s.s3RoleArn ?? "")
                         roleResult = (true, "Tailscale can use this role.")
                     } catch { roleResult = (false, Admin.explain(error, admin.api)) }
                 }
             } label: { Text("Check role").font(.subheadline).foregroundStyle(Theme.fg).row() }
                 .buttonStyle(.plain)
-                .disabled(aws == nil || (s.s3RoleArn ?? "").isEmpty)
+                .disabled(externalID == nil || (s.s3RoleArn ?? "").isEmpty)
             if let roleResult { Hairline(); Notice(text: roleResult.text, color: roleResult.ok ? Theme.green : Theme.red) }
         } else {
             FormText("Access key ID", text: text(\.s3AccessKeyId))
@@ -343,6 +353,13 @@ private struct StreamForm: View {
         Binding(get: { s[keyPath: key] ?? "" }, set: { s[keyPath: key] = $0.isEmpty ? nil : $0 })
     }
 
+    private func loadAWS() async {
+        awsError = nil
+        do { aws = try await admin.api.awsExternalID() } catch {
+            if !Task.isCancelled { awsError = Admin.explain(error, admin.api) }
+        }
+    }
+
     private func save(_ admin: Admin) async throws {
         // Only what belongs to the picked service.
         var out = AdminLogStream(destinationType: type, url: s.url, uploadPeriodMinutes: Int(minutes), compressionFormat: s.compressionFormat ?? "none")
@@ -354,7 +371,7 @@ private struct StreamForm: View {
             out.s3AuthenticationType = byRole ? "rolearn" : "accesskey"
             if byRole {
                 out.s3RoleArn = s.s3RoleArn
-                out.s3ExternalId = aws?.externalId ?? s.s3ExternalId
+                out.s3ExternalId = externalID
             } else {
                 out.s3AccessKeyId = s.s3AccessKeyId
                 out.s3SecretAccessKey = s.s3SecretAccessKey

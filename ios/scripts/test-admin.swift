@@ -122,7 +122,10 @@ enum AdminTests {
             "GET /api/v2/tailnet/-/devices": [.init()],
             "GET /api/v2/tailnet/-/services/svc:web": [.init(body: #"{"name":"svc:web","addrs":["100.1.1.2"],"comment":"old","ports":["tcp:80"],"annotations":{"owner":"k8s"}}"#)],
             "PUT /api/v2/tailnet/-/services/svc:web": [.init()],
+            "GET /api/v2/tailnet/-/users": [.init(body: #"{"users":[{"id":"1","type":"shared"}]}"#)],
         ])
+        let users = try await api.users()
+        precondition(users.first?.type == "shared" && Canned.asked.last!.line.hasSuffix("?type=all"))
         let old = AdminService(name: "svc:web", addrs: ["100.1.1.1"], comment: "old", ports: ["tcp:80"])
         var new = old
         new.comment = "new"

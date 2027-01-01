@@ -384,7 +384,7 @@ struct AdminAPI: Sendable {
         struct Answer: Decodable { var users: [AdminUser]? }
         switch server {
         case .tailscale:
-            let a: Answer = try await get(tailnet("users"))
+            let a: Answer = try await get(tailnet("users"), query: [("type", "all")]) // else without shared ones
             return a.users ?? []
         case .headscale:
             let list = try await pages("users", "users")

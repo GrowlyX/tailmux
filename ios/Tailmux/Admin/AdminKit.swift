@@ -396,7 +396,10 @@ struct AdminForm<Content: View>: View {
             .environment(\.formCloses, closes)
             .environment(\.formCommits, commits)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { Task { await close() } } }
+                ToolbarItem(placement: .cancellationAction) {
+                    // Closing it while it works could lose a new key, which is shown only once.
+                    Button("Cancel") { Task { await close() } }.disabled(busy)
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     if busy { ProgressView() } else {
                         Button(button) { go(save, checks: true) }.disabled(!valid()).accessibilityIdentifier("admin-save")
