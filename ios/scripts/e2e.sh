@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 lab=${LAB_CONFIG:-/tmp/lab.json}
 device=${SIM_DEVICE:-iPhone 18 Pro}
 mac_api=${MAC_API:-127.0.0.1:21056}
-tests=${*:-testOnThisIPhone testFiles testOnMyMac}
+tests=${*:-testOnThisIPhone testFiles testRemoveEveryTailnet testOnMyMac}
 
 [ -f "$lab" ] || { echo "no lab config at $lab (set LAB_CONFIG)" >&2; exit 1; }
 curl -sf "http://$mac_api/status" >/dev/null || { echo "no lab daemon at $mac_api" >&2; exit 1; }
@@ -19,7 +19,7 @@ url() { python3 -c 'import json,sys; print({t["name"]: t["control_url"] for t in
 alpha=$(url alpha)
 bravo=$(url bravo)
 
-[ -d build/TailmuxCore.xcframework ] || scripts/build-core.sh
+scripts/build-core.sh # always: the tests are about this checkout, and it is quick when nothing changed
 xcodegen generate -q
 udid=$(xcrun simctl list devices available | grep -F "$device (" | head -1 | grep -oE '[0-9A-F-]{36}')
 xcrun simctl boot "$udid" 2>/dev/null || true

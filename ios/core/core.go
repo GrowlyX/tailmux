@@ -140,7 +140,7 @@ var openTunnel = func(fd int) (wgtun.Device, error) {
 }
 
 func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err error) {
-	cfg, err := mux.LoadConfig(path)
+	cfg, err := phone.LoadConfig(path)
 	if err != nil {
 		return nil, err
 	}
