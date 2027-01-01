@@ -61,8 +61,9 @@ second network, restarting the VPN after unlock and deleting a network.
 Check that the config holds only Keychain references and that the old
 ports 41055 and 41056 are closed.
 
-iOS runs one VPN at a time, so the official Tailscale app's VPN has to be off
-while tailmux's is on. iOS also stops a VPN extension that uses more than about
+iOS runs one VPN at a time. Turning on tailmux's stops the official Tailscale
+app's, and the other way round. An app's On Demand rules rest until you turn
+its VPN on again. iOS also stops a VPN extension that uses more than about
 50 MB. tailmux caps its Go heap at 36 MB. In the simulator, two lab tailnets
 added about 8 MB to the app's footprint, but large tailnets will use more.
 
@@ -156,10 +157,11 @@ The provider retries failed settings after 1, 2 and 4 seconds. A lost
 utun or a settings timeout ends the session so iOS can start a fresh one.
 
 Connect On Demand is opt-in. Test a reconnect with the app closed.
-Turning off the VPN in the app should clear On Demand and stay off
-after reopening. Compare physical footprint and idle energy in
-Instruments with one and two networks. The Go memory target is soft
-and excludes native allocations.
+Turning off the VPN in the app should pause rules that connect it and
+stay off after reopening, and turning it on should bring them back.
+Compare physical footprint and idle energy in Instruments with one and
+two networks. The Go memory target is soft and excludes native
+allocations.
 
 ### Selecting tailnets
 

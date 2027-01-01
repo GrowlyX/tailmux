@@ -79,7 +79,7 @@ struct SettingsView: View {
                 NavigationLink {
                     DemandView(rules: phone.rules)
                 } label: {
-                    LabeledContent("VPN On Demand", value: phone.onDemand ? "On" : "Off")
+                    LabeledContent("VPN On Demand", value: !phone.rules.enabled ? "Off" : phone.onDemand && phone.rules.paused != true ? "On" : "Paused")
                 }
             } else {
                 Button("Install VPN") {

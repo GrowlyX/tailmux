@@ -127,7 +127,7 @@ final class Store {
 
     /// Back to a fresh install's state (onboarding, no mode).
     func forget() {
-        for k in ["mode", "onboarded", Store.addressKey] { UserDefaults.standard.removeObject(forKey: k) }
+        for k in ["mode", "onboarded", "suffixes", Store.addressKey] { UserDefaults.standard.removeObject(forKey: k) }
         mode = nil
         onboarded = false
         repoint(Store.baseURL(for: nil))
@@ -154,6 +154,7 @@ final class Store {
             async let sx = api.get("stats", as: StatsResponse.self)
             let (s, x) = try await (st, sx)
             status = s
+            if mode == .phone { learnSuffixes() }
             stats = Dictionary(uniqueKeysWithValues: x.tailnets.map { ($0.name, $0) })
             offline = nil
         } catch {
@@ -162,6 +163,21 @@ final class Store {
         // Peers and exit nodes change slowly and can be long lists.
         if offline == nil && ticks % 5 == 0 { await refreshSlow() }
         ticks += 1
+    }
+
+    /// The MagicDNS suffix of every tailnet that was ever connected, by name.
+    /// On Demand needs it while the tailnet is off.
+    static var suffixes: [String: String] {
+        UserDefaults.standard.dictionary(forKey: "suffixes") as? [String: String] ?? [:]
+    }
+
+    private func learnSuffixes() {
+        let old = Self.suffixes
+        var new = old
+        for t in tailnets {
+            if let s = t.suffix, !s.isEmpty { new[t.name] = s }
+        }
+        if new != old { UserDefaults.standard.set(new, forKey: "suffixes") }
     }
 
     func refreshSlow() async {
@@ -233,6 +249,7 @@ final class Store {
         do {
             try await api.send("DELETE", "tailnets/\(name)")
             Credentials.remove(ref)
+            UserDefaults.standard.set(Self.suffixes.filter { $0.key != name }, forKey: "suffixes")
         } catch { actionError = error.localizedDescription }
         await refresh()
         await refreshSlow()
