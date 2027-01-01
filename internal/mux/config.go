@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -114,6 +115,10 @@ type TailnetConfig struct {
 	// tailnet this machine only connects out to, such as an employer's
 	// or a client's. Outgoing connections are unaffected.
 	ShieldsUp bool `json:"shields_up,omitempty"`
+	// NoDNSOverride ignores the tailnet's "Override local DNS": names no
+	// tailnet claims keep using the system's DNS. Its MagicDNS names,
+	// split-DNS domains and subnets still work.
+	NoDNSOverride bool `json:"no_dns_override,omitempty"`
 }
 
 // checkInbound rejects inbound settings that contradict each other:
@@ -126,6 +131,11 @@ func (t *TailnetConfig) checkInbound() error {
 	}
 	return nil
 }
+
+// ErrNoTailnets is Normalize's error for a config that is fine except
+// that it has no tailnets. Defaults are filled in, so a caller that can
+// add tailnets later may use the config anyway.
+var ErrNoTailnets = errors.New("config: no tailnets")
 
 func LoadConfig(path string) (*Config, error) {
 	b, err := os.ReadFile(path)
@@ -177,9 +187,6 @@ func (c *Config) Normalize() error {
 	if p, err := netip.ParsePrefix(c.TUN.Range); err != nil || !p.Addr().Is4() || p.Bits() > 24 {
 		return fmt.Errorf("config: tun.fake_range %q must be an IPv4 prefix of /24 or larger", c.TUN.Range)
 	}
-	if len(c.Tailnets) == 0 {
-		return fmt.Errorf("config: no tailnets")
-	}
 	seen, states := map[string]bool{}, map[string]string{}
 	for i := range c.Tailnets {
 		t := &c.Tailnets[i]
@@ -230,6 +237,9 @@ func (c *Config) Normalize() error {
 		case e.Node == "":
 			return fmt.Errorf("config: exit_node: no node")
 		}
+	}
+	if len(c.Tailnets) == 0 {
+		return ErrNoTailnets
 	}
 	return nil
 }
@@ -306,8 +316,15 @@ func (c *Config) Save(path string) error {
 		return err
 	}
 	uid, gid, owned := fileOwner(path)
+	b = append(b, '\n')
 	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
+	err = os.WriteFile(tmp, b, 0o600)
+	if os.IsPermission(err) {
+		// The macOS service's config belongs to the user, but its directory
+		// to root, so only the file itself can be written.
+		return os.WriteFile(path, b, 0o600)
+	}
+	if err != nil {
 		return err
 	}
 	if owned {
@@ -315,6 +332,39 @@ func (c *Config) Save(path string) error {
 		os.Chown(tmp, uid, gid)
 	}
 	return os.Rename(tmp, path)
+}
+
+// CanSave reports the error Save would hit at path, without changing it.
+func CanSave(path string) error {
+	_, err := os.Stat(path)
+	exists := err == nil
+	inPlace := func() error {
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		return f.Close()
+	}
+	if exists && runtime.GOOS == "windows" {
+		// Being able to add files next to it isn't enough to replace it.
+		return inPlace()
+	}
+	dir := filepath.Dir(path)
+	for {
+		if _, err := os.Stat(dir); !os.IsNotExist(err) || dir == filepath.Dir(dir) {
+			break
+		}
+		dir = filepath.Dir(dir) // Save creates it
+	}
+	f, err := os.CreateTemp(dir, ".tailmux-*")
+	if os.IsPermission(err) && exists {
+		return inPlace()
+	}
+	if err != nil {
+		return err
+	}
+	f.Close()
+	return os.Remove(f.Name())
 }
 
 // ReadConfig parses path without filling defaults, for editing. A

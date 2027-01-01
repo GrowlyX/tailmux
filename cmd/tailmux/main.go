@@ -17,6 +17,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"syscall"
@@ -58,7 +59,7 @@ usage:
   tailmux cli [-profile tailnet|'*'] <tailscale args>
                                run any tailscale command against one
                                tailnet, or each in turn
-  tailmux service install      run tailmux as a system service (Linux, Windows; needs root/admin)
+  tailmux service install      run tailmux as a system service (needs root/admin)
   tailmux service uninstall|status
   tailmux repair               re-apply routes and DNS, flush the DNS cache
   tailmux update [-check]      install the latest release (or just check)
@@ -67,7 +68,8 @@ usage:
   tailmux version
 
 flags:
-  -config path   ($TAILMUX_CONFIG, else ~/.config/tailmux/config.json)
+  -config path   ($TAILMUX_CONFIG, else the installed service's, else
+                 ~/.config/tailmux/config.json)
 `
 
 func main() {
@@ -106,8 +108,13 @@ func main() {
 		fmt.Println("tailmux", version)
 		return
 	case "setup":
-		linkApp()
-		if err := setup.Run(*cfgPath); err != nil {
+		chosen := defaultConfig != "" || os.Getenv("TAILMUX_CONFIG") != ""
+		fs.Visit(func(f *flag.Flag) { chosen = chosen || f.Name == "config" })
+		path, err := setupConfigPath(*cfgPath, chosen)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if err := setup.Run(path); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -178,43 +185,18 @@ func main() {
 	}
 }
 
-// linkApp puts the menu bar app in /Applications (macOS, Homebrew) and
-// says so the first time.
-func linkApp() {
-	path, wrote, err := syncApplicationsApp(true)
-	switch {
-	case err != nil:
-		fmt.Fprintf(os.Stderr, "couldn't put %s in /Applications: %v\n", appName, err)
-	case wrote:
-		fmt.Printf("put the menu bar app in %s (open it from Spotlight or Launchpad)\n", path)
-	}
-}
+const appPath = "/Applications/tailmux.app"
 
-// openBar launches TailmuxBar.app: the copy in /Applications, which it
-// creates or refreshes, else the one installed next to this binary
-// (Homebrew puts it in the formula prefix).
 func openBar() error {
-	if path, _, err := syncApplicationsApp(true); err == nil && path != "" {
-		return exec.Command("open", path).Run()
+	if _, err := os.Stat(appPath); err != nil {
+		return fmt.Errorf("%s not found; install it with `brew install --cask growlyx/tap/tailmux-app`", appPath)
 	}
-	var cands []string
-	if exe, err := os.Executable(); err == nil {
-		if exe, err = filepath.EvalSymlinks(exe); err == nil {
-			cands = append(cands, filepath.Join(filepath.Dir(exe), "..", "TailmuxBar.app"))
-		}
-	}
-	cands = append(cands, "/Applications/TailmuxBar.app")
-	for _, c := range cands {
-		if _, err := os.Stat(c); err == nil {
-			return exec.Command("open", c).Run()
-		}
-	}
-	return fmt.Errorf("TailmuxBar.app not found (looked in %s); build it with macos/build-app.sh", strings.Join(cands, ", "))
+	return exec.Command("open", appPath).Run()
 }
 
 // configPath picks $TAILMUX_CONFIG, then the path baked in at build time
-// (Homebrew's etc/, shared by the CLI and the service), then
-// ~/.config/tailmux/config.json.
+// (Homebrew's etc/, shared by the CLI and the service), then the installed
+// service's, then ~/.config/tailmux/config.json.
 func configPath() string {
 	if p := os.Getenv("TAILMUX_CONFIG"); p != "" {
 		return p
@@ -224,14 +206,43 @@ func configPath() string {
 	}
 	home, _ := os.UserHomeDir()
 	user := filepath.Join(home, ".config", "tailmux", "config.json")
+	return pickConfig(user, systemConfigPath(), serviceInstalled())
+}
+
+// pickConfig chooses between the user's config and the service's. The
+// service was installed with a copy of the user's, which is out of date from
+// then on. On Linux only root can read the service's.
+func pickConfig(user, system string, installed bool) string {
+	if f, err := os.Open(system); err == nil {
+		f.Close()
+		if installed {
+			return system
+		}
+	}
 	if _, err := os.Stat(user); err == nil {
 		return user
 	}
 	// No personal config: use the system service's, if there is one.
-	if _, err := os.Stat(systemConfigPath()); err == nil {
-		return systemConfigPath()
+	if _, err := os.Stat(system); err == nil {
+		return system
 	}
 	return user
+}
+
+// setupConfigPath is the config `tailmux setup` edits. It fails when only
+// root can change it, before the user has filled anything in.
+func setupConfigPath(path string, chosen bool) (string, error) {
+	if !chosen && serviceInstalled() {
+		path = systemConfigPath()
+	}
+	err := mux.CanSave(path)
+	if os.IsPermission(err) {
+		if runtime.GOOS == "windows" {
+			return "", fmt.Errorf("%w; run `tailmux setup` as Administrator", err)
+		}
+		return "", fmt.Errorf("%w; run `sudo tailmux setup -config %s`", err, path)
+	}
+	return path, err
 }
 
 func startProxies(m *mux.Mux, cfg *mux.Config) error {
@@ -264,15 +275,6 @@ func up(ctx context.Context, cfg *mux.Config, cfgPath string, verbose bool) erro
 	}
 
 	log.SetOutput(io.MultiWriter(os.Stderr, mux.Logs))
-	// After an upgrade, bring the /Applications copy of the menu bar app
-	// along. In the background: it can wait on a lock any user can hold.
-	go func() {
-		if path, wrote, err := syncApplicationsApp(false); err != nil {
-			log.Printf("menu bar app: %v", err)
-		} else if wrote {
-			log.Printf("menu bar app: updated %s", path)
-		}
-	}()
 	m := mux.New(cfg, mux.Options{Verbose: verbose})
 	m.ConfigPath = cfgPath
 	defer m.Close()
@@ -302,7 +304,7 @@ func up(ctx context.Context, cfg *mux.Config, cfgPath string, verbose bool) erro
 		defer sys.Close()
 		m.Repair = func() { sys.Repair("requested") }
 		m.TUNStatus = func() any {
-			return map[string]any{"interface": sys.Interface(), "fake_range": sys.FakeIPs().Prefix().String(), "dns": sys.DNSActive(), "exit_routes": sys.ExitActive()}
+			return map[string]any{"interface": sys.Interface(), "fake_range": sys.FakeIPs().Prefix().String(), "dns": sys.DNSActive(), "exit_routes": sys.ExitActive(), "exit_ipv6": sys.ExitIPv6()}
 		}
 	}
 	names := make([]string, 0, len(cfg.Tailnets))
@@ -315,12 +317,14 @@ func up(ctx context.Context, cfg *mux.Config, cfgPath string, verbose bool) erro
 	// binary we were started as changes, shut down cleanly and re-exec.
 	restart := make(chan struct{})
 	invoked := update.InvokedPath()
+	method := update.MethodNone
 	if exe, err := filepath.EvalSymlinks(invoked); err == nil {
+		method, _ = update.Detect(exe)
 		if err := update.CleanupOldKegs(exe, func(f string, a ...any) { log.Printf("update: "+f, a...) }); err != nil {
 			log.Printf("update: %v", err)
 		}
 	}
-	if cfg.Updates.CheckEnabled() {
+	if cfg.Updates.CheckEnabled() && method != update.MethodApp {
 		um := update.NewManager(version, cfg.Updates.AutoEnabled() && selfUpdate != "off")
 		m.UpdateStatus = func() any { return um.Status() }
 		m.TriggerUpdate = func() error {
@@ -336,7 +340,7 @@ func up(ctx context.Context, cfg *mux.Config, cfgPath string, verbose bool) erro
 	var restartOnce sync.Once
 	doRestart := func() { restartOnce.Do(func() { close(restart) }) }
 	m.Restart = doRestart
-	go update.WatchExecutable(ctx, invoked, 15*time.Second, doRestart)
+	go watchBinary(ctx, invoked, doRestart)
 
 	select {
 	case <-ctx.Done():
@@ -379,7 +383,14 @@ func status(cfg *mux.Config) error {
 		fmt.Printf("\nupdate: tailmux %v is available (running %v); `tailmux update` or wait for auto-update\n", u["latest"], s.Version)
 	}
 	if t, ok := s.TUN.(map[string]any); ok {
-		fmt.Printf("\ntun: %v, fake IPs %v, OS DNS %v\n", t["interface"], t["fake_range"], t["dns"])
+		fmt.Printf("\ntun: %v, fake IPs %v, OS DNS %v", t["interface"], t["fake_range"], t["dns"])
+		if s.ExitNode != nil {
+			fmt.Printf(", exit routes %v", t["exit_routes"])
+			if v6, ok := t["exit_ipv6"]; ok { // older daemons don't say
+				fmt.Printf(", exit IPv6 %v", v6)
+			}
+		}
+		fmt.Println()
 	}
 	if e := s.ExitNode; e != nil {
 		state := "in use"

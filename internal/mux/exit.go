@@ -51,6 +51,14 @@ func (m *Mux) SetExitNode(ctx context.Context, tailnet, node string) (*ExitStatu
 		want = &ExitNodeConfig{Tailnet: tailnet, Node: cmpOr(p.FQDN, node)}
 	}
 	prev := m.exitCfg.Swap(want)
+	if want != nil {
+		if t := m.get(want.Tailnet); t != nil && t.paused.Load() != nil {
+			if err := m.SetEnabled(ctx, want.Tailnet, true); err != nil {
+				m.exitCfg.Store(prev)
+				return nil, fmt.Errorf("start %s: %w", want.Tailnet, err)
+			}
+		}
+	}
 	for _, t := range m.list() {
 		spec := ""
 		if want != nil && t.cfg.Name == want.Tailnet {
@@ -205,7 +213,7 @@ type ExitNodeInfo struct {
 // country and city.
 func (m *Mux) ExitNodes() []ExitNodeInfo {
 	cur := m.ExitNode()
-	var out []ExitNodeInfo
+	out := []ExitNodeInfo{}
 	for _, t := range m.list() {
 		snap := t.Snapshot()
 		if !snap.active() {

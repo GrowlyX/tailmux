@@ -92,7 +92,7 @@ func (windowsOS) delRoute(ifname string, p netip.Prefix) error {
 
 // setExit relies on tailscale's netns binding tsnet's sockets to the
 // default route's interface (IP_UNICAST_IF), as the official client does.
-func (w windowsOS) setExit(ifname string, on bool) error {
+func (w windowsOS) setExit(ifname string, on bool) (bool, error) {
 	return setExitRoutes(on,
 		func(p netip.Prefix) error { return w.addRoute(ifname, p) },
 		func(p netip.Prefix) error { return w.delRoute(ifname, p) })

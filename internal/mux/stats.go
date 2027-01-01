@@ -113,7 +113,7 @@ type Stats struct {
 }
 
 func (m *Mux) Stats() Stats {
-	s := Stats{IntervalMS: 1000}
+	s := Stats{IntervalMS: 1000, Tailnets: []TailnetStats{}}
 	for _, t := range m.list() {
 		rx, tx := t.traffic.history()
 		st := t.Status()
@@ -148,7 +148,7 @@ func (m *Mux) loadDisabled() map[string]bool {
 func (m *Mux) saveDisabled() error {
 	var names []string
 	for _, t := range m.list() {
-		if !t.Enabled() {
+		if !t.Enabled() && t.paused.Load() == nil {
 			names = append(names, t.cfg.State)
 		}
 	}
@@ -160,6 +160,9 @@ func (m *Mux) saveDisabled() error {
 // SetEnabled takes a tailnet down (like `tailscale down`) or back up.
 // A disabled tailnet keeps its login but routes nothing.
 func (m *Mux) SetEnabled(ctx context.Context, name string, on bool) error {
+	if m.opts.Room != nil {
+		return m.setNode(ctx, name, on)
+	}
 	if m.demand != nil {
 		return m.toggleDemand(ctx, name, on)
 	}
@@ -221,16 +224,24 @@ type PeerInfo struct {
 	IPs     []string `json:"ips"`
 	Online  bool     `json:"online"`
 	Routes  []string `json:"routes,omitempty"`
+	OS      string   `json:"os,omitempty"`
+	// LastSeen is a Unix time, set only for offline devices.
+	LastSeen int64 `json:"last_seen,omitempty"`
 }
 
+// Peers lists every device in every running tailnet. It is never nil:
+// GET /peers has to say [] rather than null for the apps to decode it.
 func (m *Mux) Peers() []PeerInfo {
-	var out []PeerInfo
+	out := []PeerInfo{}
 	for _, s := range m.Router().Snapshots() {
 		for _, p := range s.Peers {
 			if p.IsMullvad() {
 				continue
 			}
-			pi := PeerInfo{Tailnet: s.Name, Name: p.Name, Alias: p.Name + "." + s.Name, FQDN: p.FQDN, Online: p.Online}
+			pi := PeerInfo{Tailnet: s.Name, Name: p.Name, Alias: p.Name + "." + s.Name, FQDN: p.FQDN, Online: p.Online, OS: p.OS}
+			if !p.LastSeen.IsZero() {
+				pi.LastSeen = p.LastSeen.Unix()
+			}
 			for _, ip := range p.IPs {
 				pi.IPs = append(pi.IPs, ip.String())
 			}

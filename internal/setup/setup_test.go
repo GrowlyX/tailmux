@@ -13,6 +13,7 @@ import (
 
 	"github.com/GrowlyX/tailmux/internal/lab"
 	"github.com/GrowlyX/tailmux/internal/mux"
+	"github.com/GrowlyX/tailmux/internal/update"
 )
 
 func key(s string) tea.KeyPressMsg {
@@ -157,5 +158,23 @@ func TestLogin(t *testing.T) {
 	press(m, "esc")
 	if m.screen != screenList || !strings.Contains(m.note, "2 of 2") {
 		t.Fatalf("after login: screen=%v note=%q", m.screen, m.note)
+	}
+}
+
+func TestStartHintNamesACommandThatWorks(t *testing.T) {
+	for _, c := range []struct {
+		goos   string
+		method update.Method
+		want   string
+	}{
+		{"darwin", update.MethodBrew, "sudo brew services start tailmux"},
+		{"darwin", update.MethodApp, "sudo tailmux service install"},
+		{"darwin", update.MethodBinary, "sudo tailmux up"},
+		{"linux", update.MethodBinary, "sudo tailmux service install"},
+		{"windows", update.MethodBinary, "tailmux service install"},
+	} {
+		if got := startHint(c.goos, c.method, true); !strings.HasPrefix(got, c.want) {
+			t.Errorf("%s, %s: %q", c.goos, c.method, got)
+		}
 	}
 }

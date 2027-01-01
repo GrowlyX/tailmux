@@ -115,7 +115,7 @@ type Conflict struct {
 }
 
 func (m *Mux) Status() Status {
-	var s Status
+	s := Status{Tailnets: []TailnetStatus{}} // the apps can't decode a null list
 	for _, t := range m.list() {
 		s.Tailnets = append(s.Tailnets, t.Status())
 	}

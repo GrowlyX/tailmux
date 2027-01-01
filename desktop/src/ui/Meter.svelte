@@ -13,7 +13,7 @@
         <path d="M12 57a33 33 0 1 1 56 0" pathLength="100" stroke="currentColor" stroke-dasharray="{100 * count / total} 100" />
       {/if}
     </svg>
-    <strong class="num" class:large={total >= 100}>{count}<span class="secondary"> / {total}</span></strong>
+    <strong class="num">{count}<span class="secondary">of {total}</span></strong>
   </div>
 </button>
 
@@ -22,7 +22,6 @@
   button:hover { box-shadow: inset 0 0 0 1px var(--field-border); }
   .meter { position: relative; display: grid; place-items: center; margin-top: 5px; }
   svg { height: 63px; fill: none; stroke-width: 5px; stroke-linecap: round; }
-  strong { position: absolute; bottom: 10px; font-size: 18px; font-weight: 650; background: var(--pane); border-radius: 5px; }
-  strong.large { font-size: 14px; }
-  span { font-size: 12px; font-weight: 500; }
+  strong { position: absolute; top: 15px; display: grid; justify-items: center; font-size: 19px; font-weight: 650; line-height: 1.1; }
+  span { font-size: 10px; font-weight: 500; }
 </style>
