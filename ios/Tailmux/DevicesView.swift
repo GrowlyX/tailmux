@@ -32,8 +32,9 @@ struct DevicesView: View {
     var body: some View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         let found = q.isEmpty ? store.peers : store.peers.filter {
-            [$0.name, $0.alias, $0.fqdn, $0.tailnet, $0.os ?? ""].contains { $0.lowercased().contains(q) }
+            [$0.name, $0.alias, $0.fqdn, $0.tailnet].contains { $0.lowercased().contains(q) }
                 || ($0.ips ?? []).contains { $0.hasPrefix(q) }
+                || $0.os?.lowercased() == q
         }
         // A tailnet that was removed can't keep the list empty.
         let only = store.tailnets.contains { $0.name == chosen } ? chosen : nil
@@ -50,7 +51,7 @@ struct DevicesView: View {
             if store.status == nil && store.offline != nil {
                 OfflineView()
             } else {
-                SearchField(prompt: "Search names and IPs", text: $query)
+                SearchField(prompt: "Name, IP or system", text: $query)
                 if all.count > 1 { tiles(all, only: only) }
                 if shown.isEmpty {
                     Pane { EmptyNote(q.isEmpty ? "No devices yet" : "No matching devices") }

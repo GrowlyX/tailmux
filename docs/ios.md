@@ -16,8 +16,9 @@ The app has four tabs:
   iPhone, **Add** joins another tailnet. A tailnet's page has its IPs, subnet
   routes, policies, the Tailnet Lock signing command, and logging out or
   removing it.
-- **Devices**: every device in every tailnet, searchable by name or IP. Tap one to
-  copy its name; hold it to copy an address or open it in Reach.
+- **Devices**: every device in every tailnet, with what it runs and when an
+  offline one was last seen. Search by name, IP or system. Tap one to copy its
+  name; hold it to copy an address or open it in Reach.
 - **Reach**: type `web.home` or `10.0.0.5:8080`. The app shows which tailnet
   tailmux picks and why, then fetches the address through tailmux.
 - **Settings**: the VPN, diagnostics, and starting over.

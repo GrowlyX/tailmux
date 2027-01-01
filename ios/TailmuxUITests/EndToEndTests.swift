@@ -49,6 +49,7 @@ final class EndToEndTests: XCTestCase {
         app.tabBars.buttons["Devices"].tap()
         tap("offline-alpha")
         XCTAssertTrue(element("peer-web.alpha").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("peer-web.alpha").firstMatch.label.contains("macOS"), "shows what the device runs")
         sleep(pause)
         tap("offline-bravo")
         XCTAssertTrue(element("peer-web.bravo").waitForExistence(timeout: 10))
