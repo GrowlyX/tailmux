@@ -151,7 +151,7 @@ private struct ModeStep: View {
             Pane {
                 card(.phone, symbol: "iphone", title: "On this iPhone", text: "A VPN that every app can use.")
                 #if targetEnvironment(simulator)
-                card(.mac, symbol: "desktopcomputer", title: "On my Mac", text: "Control the tailmux your Mac runs.")
+                card(.mac, symbol: "desktopcomputer", title: "On my Mac", text: "Control the Tailmux your Mac runs.")
                 #endif
             }
         } footer: {
@@ -321,7 +321,7 @@ private struct VPNStep: View {
                     Card {
                         Notice(text: err, color: Theme.red)
                         Hairline()
-                        Text("You can go on without it. Your tailnets will work in tailmux, not in other apps.")
+                        Text("You can go on without it. Your tailnets will work in Tailmux, not in other apps.")
                             .font(.footnote).foregroundStyle(Theme.fg2).row()
                     }
                 }
@@ -376,7 +376,7 @@ private struct SignInStep: View {
                     Card {
                         HStack(spacing: 10) {
                             ProgressView().controlSize(.small)
-                            Text(store.offline == nil ? "Starting tailmux…" : "Waiting for tailmux…")
+                            Text(store.offline == nil ? "Starting Tailmux…" : "Waiting for Tailmux…")
                                 .font(.footnote).foregroundStyle(Theme.fg2)
                         }
                         .row(minHeight: 48)
@@ -438,7 +438,7 @@ private struct MacStep: View {
     @State private var tried = false
 
     var body: some View {
-        StepPage(title: "Connect", subtitle: "The address of tailmux's API on your Mac.") {
+        StepPage(title: "Connect", subtitle: "The address of Tailmux's API on your Mac.") {
             Pane {
                 Card {
                     TextField("100.101.102.103:1056", text: $address)
@@ -461,7 +461,7 @@ private struct MacStep: View {
                     }
                 }
             }
-            Text("Set `http` in its config to an address this phone can reach. Anyone who can reach it can control tailmux.")
+            Text("Set `http` in its config to an address this phone can reach. Anyone who can reach it can control Tailmux.")
                 .font(.caption).foregroundStyle(Theme.fg2).padding(.horizontal, 10)
         } footer: {
             if store.status != nil && tried {

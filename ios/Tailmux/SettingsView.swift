@@ -42,7 +42,7 @@ struct SettingsView: View {
         }
         .onChange(of: phone.vpnConnected) { Task { await store.refresh() } }
         .onAppear { address = store.address }
-        .confirmationDialog("Set up tailmux again?", isPresented: $confirmReset, titleVisibility: .visible) {
+        .confirmationDialog("Set up Tailmux again?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Set up again", role: .destructive) {
                 Task {
                     if store.mode == .phone { await phone.reset() }
@@ -75,7 +75,7 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                 } else {
                     HStack {
-                        SettingLabel("Not installed", "Your tailnets work in tailmux, not in other apps.")
+                        SettingLabel("Not installed", "Your tailnets work in Tailmux, not in other apps.")
                         Spacer()
                         Button("Install") {
                             Task { if await phone.installVPN() { phone.connectVPN() } }

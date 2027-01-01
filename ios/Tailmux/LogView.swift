@@ -34,7 +34,7 @@ struct LogView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
-                ShareLink(item: LogExport(text: text), preview: SharePreview("tailmux log"))
+                ShareLink(item: LogExport(text: text), preview: SharePreview("Tailmux log"))
                     .disabled(text.isEmpty)
                     .accessibilityIdentifier("log-share")
                 Button("Clear", systemImage: "trash") { confirmClear = true }

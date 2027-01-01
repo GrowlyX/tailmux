@@ -37,7 +37,7 @@ enum PhoneTransport {
         } else {
             result = await PrivateAPI.handle(data)
         }
-        guard let result else { throw failure(0, "tailmux doesn't answer.") }
+        guard let result else { throw failure(0, "Tailmux doesn't answer.") }
         return try JSONDecoder().decode(Reply.self, from: result)
     }
 

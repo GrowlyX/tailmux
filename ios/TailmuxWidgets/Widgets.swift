@@ -14,12 +14,12 @@ struct TailmuxWidgets: WidgetBundle {
 struct VPNControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: Kind.control, provider: Provider()) { on in
-            ControlWidgetToggle("tailmux", isOn: on, action: SetVPNControl()) { on in
+            ControlWidgetToggle("Tailmux", isOn: on, action: SetVPNControl()) { on in
                 Label(on ? "On" : "Off", systemImage: on ? "circle.grid.3x3.fill" : "circle.grid.3x3")
             }
         }
-        .displayName("tailmux")
-        .description("Turns the tailmux VPN on or off.")
+        .displayName("Tailmux")
+        .description("Turns the Tailmux VPN on or off.")
     }
 
     struct Provider: ControlValueProvider {
@@ -59,7 +59,7 @@ struct VPNTimeline: TimelineProvider {
 struct VPNWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: Kind.widget, provider: VPNTimeline()) { VPNWidgetView(entry: $0) }
-            .configurationDisplayName("tailmux")
+            .configurationDisplayName("Tailmux")
             .description("Shows whether the VPN is on, and switches it.")
             .supportedFamilies([.systemSmall])
     }
@@ -70,7 +70,7 @@ struct VPNWidgetView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("tailmux").font(.headline)
+            Text("Tailmux").font(.headline)
             // The tailnets it joins. Whether each one is connected is only
             // known inside the tunnel.
             ForEach(Array(entry.tailnets.prefix(3).enumerated()), id: \.offset) { i, name in
@@ -90,7 +90,7 @@ struct VPNWidgetView: View {
                 .toggleStyle(.button)
                 .tint(.accentColor)
             } else {
-                Text("Open tailmux to set it up").font(.caption)
+                Text("Open Tailmux to set it up").font(.caption)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

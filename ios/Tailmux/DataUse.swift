@@ -8,7 +8,7 @@ enum DataUse {
 
     static let points: [(symbol: String, title: String, text: String)] = [
         ("person.crop.circle.badge.xmark", "Nothing comes to us",
-         "tailmux has no account, analytics or ads. Its developers don't receive, sell or share any data."),
+         "Tailmux has no account, analytics or ads. Its developers don't receive, sell or share any data."),
         ("server.rack", "Your login servers",
          "Each tailnet's server (Tailscale's, or your own) gets this device's name, model details, keys and IP addresses, to connect it to your other devices."),
         ("lock", "Your traffic",
@@ -18,7 +18,7 @@ enum DataUse {
         ("key", "Managing a tailnet",
          "If you add a key for a server's API, it stays in this iPhone's Keychain and is sent only to that server. What you see and change there goes through its API."),
         ("doc.text", "Logs",
-         "Tailscale's libraries can send technical logs to Tailscale. tailmux keeps that off unless you turn it on in Settings."),
+         "Tailscale's libraries can send technical logs to Tailscale. Tailmux keeps that off unless you turn it on in Settings."),
     ]
 }
 
@@ -70,7 +70,7 @@ struct DataUseView: View {
                             .accessibilityIdentifier("log-uploads")
                             .row()
                     }
-                    Text("Sends connection logs of every tailnet on this iPhone to Tailscale, including those with their own login server. Turning it off works right away. Turning it on takes effect the next time the VPN starts. If tailmux runs without the VPN, close it in the app switcher and open it again.")
+                    Text("Sends connection logs of every tailnet on this iPhone to Tailscale, including those with their own login server. Turning it off works right away. Turning it on takes effect the next time the VPN starts. If Tailmux runs without the VPN, close it in the app switcher and open it again.")
                         .font(.caption).foregroundStyle(Theme.fg2).padding(.horizontal, 9).padding(.bottom, 4)
                 }
             }

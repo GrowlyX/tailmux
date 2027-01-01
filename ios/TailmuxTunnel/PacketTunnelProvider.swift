@@ -40,7 +40,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
 
     private func start(manual: Bool) async throws {
         guard PhoneConfig.exists else {
-            throw tunnelError("Add a tailnet in the tailmux app first.")
+            throw tunnelError("Add a tailnet in the Tailmux app first.")
         }
         LogUploads.watch()
         LogUploads.apply()

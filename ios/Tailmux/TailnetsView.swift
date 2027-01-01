@@ -35,7 +35,7 @@ struct TailnetsView: View {
     }
 
     @ViewBuilder private var live: some View {
-        if store.offline != nil { Notice(text: "Lost tailmux; retrying") }
+        if store.offline != nil { Notice(text: "Lost Tailmux; retrying") }
         if store.tailnets.isEmpty {
             Pane { EmptyNote("No tailnets").accessibilityIdentifier("no-tailnets") }
         } else {

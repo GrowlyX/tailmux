@@ -29,6 +29,8 @@ final class Phone {
     var inAppRunning = false
     var inAppError: String?
 
+    private static let vpnName = "Tailmux"
+
     /// The user wants nothing to go around the exit node. See setBlocking.
     var killSwitch = UserDefaults.standard.bool(forKey: Phone.killSwitchKey) {
         didSet { UserDefaults.standard.set(killSwitch, forKey: Phone.killSwitchKey) }
@@ -87,7 +89,7 @@ final class Phone {
         proto.providerBundleIdentifier = Shared.tunnelBundleID
         proto.serverAddress = "Every tailnet, at once"
         m.protocolConfiguration = proto
-        m.localizedDescription = "tailmux"
+        m.localizedDescription = Self.vpnName
         m.isEnabled = true
         do {
             try await m.saveToPreferences()
@@ -115,8 +117,9 @@ final class Phone {
                 // app's deselects this one, and it won't start until it is
                 // selected again.
                 try await manager.loadFromPreferences()
-                if !manager.isEnabled {
+                if !manager.isEnabled || manager.localizedDescription != Self.vpnName {
                     manager.isEnabled = true
+                    manager.localizedDescription = Self.vpnName // older versions wrote it in lowercase
                     try await manager.saveToPreferences()
                     try await manager.loadFromPreferences()
                 }
