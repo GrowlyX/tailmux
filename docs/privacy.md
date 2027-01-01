@@ -21,6 +21,10 @@ all of it.
 - **Devices in your tailnets.** The traffic you send to them, encrypted from
   device to device with WireGuard. Their owners see your device's name and
   tailnet address.
+- **The API of a login server, if you manage a tailnet.** When you add an API
+  key or an OAuth client to a tailnet, the app sends it with each request to
+  that tailnet's server, and to no other. The requests load and change what you
+  open: devices, users, keys, the policy file, DNS, logs and settings.
 - **Relays.** When two devices can't connect directly, a relay picked by the
   login server passes the encrypted traffic on. It sees both network addresses
   and how much is sent, but can't read it. The app also asks relays for its
@@ -45,8 +49,10 @@ are then sent to Tailscale under its policy until you turn it off.
 ## What stays on your device
 
 The app stores the list of your tailnets, their settings and their logins in
-its own storage, and auth keys in the system keychain. **Settings > Set up
-again** signs out and deletes all of it. Removing a tailnet deletes its login.
+its own storage, and auth keys in the system keychain. Keys that manage a
+tailnet are there too, where only the app can read them, and aren't in backups.
+**Settings > Set up again** signs out and deletes all of it. Removing a tailnet
+deletes its login and its key. Neither revokes a key on the server.
 
 ## Changes and questions
 

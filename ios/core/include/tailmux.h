@@ -31,6 +31,11 @@ void TailmuxDisableLogUploads(void);
 void TailmuxLogTo(char *path);
 void TailmuxLog(char *message);
 
+/// Applies a JSON Patch to a policy file and keeps its comments. An empty
+/// patch only reads it. Returns {"text", "json", "error"}, which the caller
+/// frees.
+char *TailmuxEditPolicy(char *text, char *patch);
+
 /// The packet tunnel's utun descriptor in this process, or -1.
 int TailmuxFindTunnelFD(void);
 

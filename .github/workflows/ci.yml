@@ -445,6 +445,10 @@ jobs:
           mkdir -p build
           swiftc TailmuxTunnel/DemandPath.swift scripts/test-demand-path.swift -o build/test-path
           build/test-path
+      - name: admin API tests
+        run: |
+          swiftc -swift-version 5 Tailmux/Admin/Admin{Models,API,Policy,PolicyApp}.swift scripts/test-admin.swift -o build/test-admin
+          build/test-admin
       - name: Go core
         run: scripts/build-core.sh
       - run: xcodegen generate

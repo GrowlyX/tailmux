@@ -14,7 +14,7 @@ The app has four tabs:
   Below that, a card per tailnet with its switch, devices and traffic, then the
   exit node and the totals. On the iPhone, **Add** joins another tailnet. A
   tailnet's page has its IPs, subnet routes, policies, the Tailnet Lock signing
-  command, and logging out or removing it.
+  command, [managing it](#managing-a-tailnet), and logging out or removing it.
 - **Devices**: every device in every tailnet, with what it runs and when an
   offline one was last seen. Search by name, IP or system. Tap one to copy its
   name; hold it to copy an address or a route, or open it in Reach.
@@ -32,7 +32,7 @@ The app has four tabs:
 3. **Setup.** Pick "On this iPhone". The simulator also offers "On my Mac".
 4. On this iPhone:
    - **Add a tailnet**: a name (it becomes `host.<name>`), a login server
-     (Tailscale, or a custom URL for Headscale), and an optional auth key.
+     (Tailscale, or the address of a Headscale server), and an optional auth key.
    - **Install the VPN**: iOS asks you to allow adding a VPN configuration.
    - **Log in**: each tailnet without an auth key shows a **Log in** button
      that opens its login page. You can add more tailnets here.
@@ -107,6 +107,53 @@ A file that arrives while the app is closed waits in the tunnel, and the Devices
 tab shows a badge once you open the app. There is no notification. Transfers run
 one at a time and stop when the VPN does. Files pass from disk to disk, so their
 size doesn't count towards the tunnel's memory limit.
+
+## Managing a tailnet
+
+If you are an admin of a tailnet, **Manage** on its page does what the server's
+admin console does, through its API. It asks for a key the first time:
+
+- **Tailscale**: an API access token, which can do all you can for up to 90
+  days, or an OAuth client, which does what its scopes allow and doesn't expire.
+  Make one under **Settings > Keys** or **Trust credentials** in the admin
+  console.
+- **Headscale**: an API key, or from 0.30 on an OAuth client.
+
+| | Tailscale | Headscale 0.30 | Headscale 0.29 |
+|---|---|---|---|
+| Devices: names, tags, routes, exit nodes, key expiry | yes | yes | yes |
+| Approving devices, device attributes | yes | yes, attributes read only | no |
+| Sharing devices | yes | no | no |
+| Users, auth keys, API keys | yes | yes | yes |
+| OAuth clients | yes, and federated identities | yes | no |
+| Logging in a device by its link | no | yes | yes |
+| Access controls: forms, tests, JSON editor | yes | yes | yes |
+| Preview of the rules for someone | yes | no | no |
+| Apps (app connectors), Services, DNS, logs, webhooks, posture, settings | yes | no | no |
+| Server health and version | no | yes, and its config | yes |
+
+Billing, and creating an access token, are only in Tailscale's console: its API
+doesn't have them.
+
+**Access controls** edits the one policy file of the tailnet. Policies, Tests
+and Definitions are forms for parts of it, and **JSON editor** is the whole
+file, with what changed before you save. The forms change only the lines they
+are about, so comments and layout stay, except inside an app capability you edit. A comment right above a rule shows as
+its note. If someone else saved the file in the meantime, the app says so
+and doesn't overwrite it. **Tests > Can it connect?** asks the server whether the
+policy lets a source reach a destination, without saving anything.
+
+**API** sends any other request and shows the answer.
+
+The key is in the Keychain for the app alone: the VPN extension and the widget
+can't read it, and it isn't in backups. It goes only to the server it was entered
+for, and redirects are not followed. The app asks before it uses a server without
+HTTPS. A tailnet that has logged in to another network since needs a new key. **Forget key** removes it from the phone. Revoke
+it on the server as well if you don't need it anymore.
+
+The forms edit the file in Go (`ios/core/internal/phone/policy.go`), which has
+a parser that keeps comments. `ios/scripts/test-admin.swift` checks the API client
+on a Mac with canned answers.
 
 ## Widget, Control Center and Shortcuts
 
