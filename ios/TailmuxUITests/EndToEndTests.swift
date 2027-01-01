@@ -74,8 +74,24 @@ final class EndToEndTests: XCTestCase {
         reach("web.bravo", expect: "bravo web", tailnet: "bravo")
 
         app.tabBars.buttons["Settings"].tap()
-        XCTAssertTrue(element("mode").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         sleep(pause * 2)
+
+        // A tailnet's policies change on its page, and it reconnects.
+        app.cells.containing(.staticText, identifier: "alpha").firstMatch.tap()
+        let shields = app.switches["policy-shields"], peers = app.switches["policy-peers"]
+        XCTAssertTrue(shields.waitForExistence(timeout: 5))
+        XCTAssertEqual(shields.value as? String, "1", "new tailnets start with Shields Up")
+        XCTAssertEqual(peers.value as? String, "0")
+        flip(peers)
+        XCTAssertTrue(wait(peers, value: "1"))
+        flip(shields)
+        app.buttons["Turn off Shields Up"].tap()
+        XCTAssertTrue(wait(shields, value: "0"))
+        app.tabBars.buttons["Tailnets"].tap()
+        XCTAssertTrue(wait(element("summary"), labelContains: "2 of 2 connected", timeout: 60), "alpha reconnects")
+        app.tabBars.buttons["Reach"].tap()
+        reach("web.alpha", expect: "alpha web", tailnet: "alpha")
     }
 
     /// The app as a remote for a Mac's tailmux (the lab daemon).
@@ -160,7 +176,19 @@ final class EndToEndTests: XCTestCase {
     private func flip(_ name: String) {
         let s = app.switches["toggle-\(name)"]
         XCTAssertTrue(s.waitForExistence(timeout: 5))
+        flip(s, at: 0.7)
+    }
+
+    /// Waits for the change to be applied: the switch is off limits until then.
+    private func wait(_ s: XCUIElement, value: String) -> Bool {
+        let p = NSPredicate(format: "value == %@ AND enabled == true", value)
+        return XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: p, object: s)], timeout: 30) == .completed
+    }
+
+    /// `at` is how far along the element the switch sits: one with a label
+    /// spans the whole row.
+    private func flip(_ s: XCUIElement, at x: CGFloat = 0.92) {
         // The switch's own hit area is its right half on iOS 26+.
-        s.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.5)).tap()
+        s.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5)).tap()
     }
 }

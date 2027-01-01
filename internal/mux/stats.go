@@ -170,6 +170,11 @@ func (m *Mux) SetEnabled(ctx context.Context, name string, on bool) error {
 	if t == nil {
 		return os.ErrNotExist
 	}
+	if on {
+		if err := m.startIfOff(t); err != nil {
+			return err
+		}
+	}
 	if err := t.setEnabled(ctx, on); err != nil {
 		return err
 	}

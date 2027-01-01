@@ -33,6 +33,8 @@ TAILMUX_API=http://127.0.0.1:21056 macos/build/TailmuxBar.app/Contents/MacOS/Tai
   `http.Get("http://web.bravo/")`.
 - **menubar**: builds the app and renders its panel against a live daemon.
   The PNGs are uploaded as artifacts.
+- **ios**: builds the Go core for iPhone and the simulator, then the app,
+  its packet tunnel and the UI tests, all unsigned.
 - **homebrew**: installs the formula from a tarball of the commit, then runs
   `brew test` and `brew audit --strict`.
 - **linux-packages / linux-distros**: builds the `tailmux-cli` packages with

@@ -137,7 +137,11 @@ func (m *Mux) RemoveTailnet(name string) error {
 		}
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	if m.opts.Room != nil && t.lc == nil {
+	if m.opts.Room == nil {
+		if err := m.startIfOff(t); err != nil {
+			t.logf("starting it to log out: %v", err)
+		}
+	} else if t.lc == nil {
 		// It's off. Signing out takes a running node, if it ever logged in.
 		if _, err := os.Stat(filepath.Join(t.srv.Dir, "tailscaled.state")); err == nil {
 			if !m.hasRoom(t, false) {
@@ -172,6 +176,9 @@ func (m *Mux) Logout(ctx context.Context, name string) error {
 	t := m.get(name)
 	if t == nil {
 		return os.ErrNotExist
+	}
+	if err := m.startIfOff(t); err != nil {
+		return err
 	}
 	return t.logout(ctx)
 }
