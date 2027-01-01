@@ -144,11 +144,20 @@ struct DevicesView: View {
 
     private func row(_ p: PeerInfo, _ exits: Set<String>) -> some View {
         PeerRow(p: p, exit: exits.contains(p.id), copied: copied == p) { copy(store.address(of: p), of: p) }
+            .background(Theme.pane) // held, it lifts over the rows around it
             .contextMenu {
                 Button("Reach", systemImage: "point.3.connected.trianglepath.dotted") { reaching = p }
                 let address = store.address(of: p)
                 ForEach([address] + (p.ips ?? []) + (address == p.fqdn ? [] : [p.fqdn]), id: \.self) { v in
                     Button("Copy \(v)", systemImage: "doc.on.doc") { copy(v, of: p) }
+                }
+                // The row has room for only the first.
+                if !p.subnets.isEmpty {
+                    Section("Routes") {
+                        ForEach(p.subnets, id: \.self) { r in
+                            Button("Copy \(r)", systemImage: "doc.on.doc") { copy(r, of: p) }
+                        }
+                    }
                 }
             }
     }
@@ -221,9 +230,9 @@ struct PeerRow: View {
                 OSIcon(os: p.os).foregroundStyle(p.online ? Theme.fg : Theme.fg2)
                 Text(full || address != p.alias ? address : p.name).font(.subheadline).foregroundStyle(p.online ? Theme.fg : Theme.fg2)
                 if exit { Image(systemName: "globe").font(.caption2).foregroundStyle(Theme.fg2) }
-                if let route = p.routes?.first {
-                    let more = (p.routes?.count ?? 1) - 1
-                    Text(route.components(separatedBy: " via ")[0] + (more > 0 ? " +\(more)" : ""))
+                if let route = p.subnets.first {
+                    let more = p.subnets.count - 1
+                    Text(route + (more > 0 ? " +\(more)" : ""))
                         .font(.caption2.monospaced()).foregroundStyle(Theme.fg2)
                         .padding(.horizontal, 5).padding(.vertical, 2)
                         .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 5))
@@ -241,7 +250,14 @@ struct PeerRow: View {
             .row(minHeight: 40)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel([address, p.os, p.online ? "online" : "offline", ip].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel(([address, p.os, p.online ? "online" : "offline", ip].compactMap { $0 } + p.subnets).joined(separator: ", "))
         .accessibilityIdentifier("peer-\(p.alias)")
+    }
+}
+
+extension PeerInfo {
+    /// The subnets it routes to, without the "via" part.
+    var subnets: [String] {
+        (routes ?? []).map { $0.components(separatedBy: " via ")[0] }
     }
 }
