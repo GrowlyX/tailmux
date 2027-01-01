@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/GrowlyX/tailmux/internal/mux"
 	"github.com/GrowlyX/tailmux/internal/update"
 )
 
@@ -82,6 +83,35 @@ func shareConfig(config string, uid int) error {
 	return os.Chown(config, uid, -1)
 }
 
+// takeOverConfig gets a config ready that may be older than the service: the
+// Homebrew formula's. That one starts out in proxy mode, so the first install
+// turns TUN mode on, as in a new config. Later ones leave that to the user.
+// Logins in a state_dir of its own are copied to stateDir, as those of a
+// user's config are: root shouldn't write where the user can put links.
+func takeOverConfig(path, stateDir, home string, first bool) error {
+	c, err := mux.ReadConfig(path)
+	if err != nil {
+		return err
+	}
+	turnOn, move := first && !c.TUN.Enabled, c.StateDir != ""
+	if !turnOn && !move {
+		return nil
+	}
+	if move {
+		c.PinStates()
+		if err := copyLogins(c, home, stateDir); err != nil {
+			return fmt.Errorf("copy logins: %w", err)
+		}
+		fmt.Printf("logins from %s are now in %s\n", c.StateDir, stateDir)
+		c.StateDir = ""
+	}
+	if turnOn {
+		c.TUN.Enabled = true
+		fmt.Printf("turned TUN mode on in %s\n", path)
+	}
+	return c.Save(path)
+}
+
 func launchDaemon(bin, config, stateDir string) string {
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -145,6 +175,11 @@ func serviceInstall() error {
 	if err := seedSystemConfig(config, stateDir, u.HomeDir); err != nil {
 		return err
 	}
+	plist := daemonPlist(darwinLabel)
+	_, err = os.Stat(plist)
+	if err := takeOverConfig(config, stateDir, u.HomeDir, os.IsNotExist(err)); err != nil {
+		return err
+	}
 	if err := shareConfig(config, uid); err != nil {
 		return err
 	}
@@ -160,7 +195,6 @@ func serviceInstall() error {
 	if err := os.RemoveAll(formulaApp); err != nil {
 		return err
 	}
-	plist := daemonPlist(darwinLabel)
 	if err := os.WriteFile(plist, []byte(launchDaemon(bin, config, stateDir)), 0o644); err != nil {
 		return err
 	}

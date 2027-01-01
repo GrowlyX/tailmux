@@ -225,6 +225,10 @@ func (f *Tailnet) wake() {
 	}
 }
 
+// NASIPv6 is what a resolver here answers for nas.<zone>, a device outside the
+// tailnet without IPv4: an address on the internet and one on its local network.
+var NASIPv6 = []netip.Addr{netip.MustParseAddr("2001:db8::5"), netip.MustParseAddr("fd12::5")}
+
 // SplitDNS runs a resolver node answering *.<zone> with answer, and
 // tells control to route that zone to it.
 func (f *Tailnet) SplitDNS(t *testing.T, ctx context.Context, zone string, answer netip.Addr) {
@@ -280,12 +284,18 @@ func (f *Tailnet) resolver(t *testing.T, ctx context.Context, zone string, answe
 			b.StartQuestions()
 			b.Question(q)
 			b.StartAnswers()
-			if q.Type == dnsmessage.TypeA && strings.HasSuffix(q.Name.String(), "."+zone+".") {
+			nas := q.Name.String() == "nas."+zone+"."
+			if q.Type == dnsmessage.TypeA && !nas && strings.HasSuffix(q.Name.String(), "."+zone+".") {
 				a := answer.As4()
 				if strings.HasPrefix(q.Name.String(), "public.") {
 					a = [4]byte{127, 0, 0, 1} // a split-DNS name that lives outside the tailnet
 				}
 				b.AResource(dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: 60}, dnsmessage.AResource{A: a})
+			}
+			if q.Type == dnsmessage.TypeAAAA && nas {
+				for _, ip := range NASIPv6 {
+					b.AAAAResource(dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: 60}, dnsmessage.AAAAResource{AAAA: ip.As16()})
+				}
 			}
 			if q.Type == dnsmessage.TypeTXT {
 				b.TXTResource(dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: 60}, dnsmessage.TXTResource{TXT: []string{zone}})
