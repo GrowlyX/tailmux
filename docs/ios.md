@@ -22,14 +22,17 @@ The app has four tabs:
 ## Onboarding
 
 1. **Welcome.**
-2. **Where are your tailnets?** Pick "On this iPhone". The simulator also offers "On my Mac".
-3. On this iPhone:
+2. **Your data**: what leaves the phone and where it goes. It stays available
+   in **Settings > Data use**, next to the switch for sending logs to
+   Tailscale, which is off. The full text is the [privacy policy](privacy.md).
+3. **Where are your tailnets?** Pick "On this iPhone". The simulator also offers "On my Mac".
+4. On this iPhone:
    - **Add a tailnet**: a name (it becomes `host.<name>`), a login server
      (Tailscale, or a custom URL for Headscale), and an optional auth key.
    - **Install the VPN**: iOS asks you to allow adding a VPN configuration.
    - **Sign in**: each tailnet without an auth key shows a **Sign in** button
      that opens its login page. You can add more tailnets here.
-4. On my Mac: enter the daemon's address. See [below](#reaching-a-mac).
+5. On my Mac: enter the daemon's address. See [below](#reaching-a-mac).
 
 ## How the VPN works
 

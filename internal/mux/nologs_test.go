@@ -30,10 +30,22 @@ func TestExplainErrMessage(t *testing.T) {
 	if got := explainErrMessage(raw); !strings.Contains(got, "logtail.enabled") {
 		t.Errorf("control-set no-logs: got %q, want the Headscale fix", got)
 	}
-	noLogsAtStart = true
-	t.Cleanup(func() { noLogsAtStart = false })
+	noLogsFix.Store(&noLogsEnvFix)
+	t.Cleanup(func() { noLogsFix.Store(nil) })
 	if got := explainErrMessage(raw); !strings.Contains(got, "TS_NO_LOGS_NO_SUPPORT") {
 		t.Errorf("env-set no-logs: got %q, want the env var named", got)
+	}
+}
+
+func TestDisableLogUploads(t *testing.T) {
+	t.Cleanup(resetNoLogs)
+	t.Cleanup(func() { noLogsFix.Store(nil) })
+	DisableLogUploads("uploads are off in Settings.")
+	if !envknob.NoLogsNoSupport() || noLogsFromControl() {
+		t.Error("uploads still on, or blamed on a control server")
+	}
+	if got, want := explainErrMessage("tailnet requires logging to be enabled"), "This tailnet requires logging, but uploads are off in Settings."; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

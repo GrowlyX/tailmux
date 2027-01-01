@@ -117,6 +117,7 @@ final class EndToEndTests: XCTestCase {
     func testOnMyMac() {
         app.launch()
         tap("get-started")
+        tap("data-use-continue")
         tap("mode-mac")
         type("mac-address", env["MAC_API"] ?? "127.0.0.1:21056")
         XCTAssertTrue(element("mac-found").waitForExistence(timeout: 20), "finds the Mac's tailnets")
@@ -159,6 +160,7 @@ final class EndToEndTests: XCTestCase {
         app.launch()
 
         tap("get-started")
+        tap("data-use-continue")
         tap("mode-phone")
 
         // The first tailnet: alpha, on the lab's control server.

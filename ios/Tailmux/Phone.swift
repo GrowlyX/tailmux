@@ -224,6 +224,7 @@ final class Phone {
     func startInApp() {
         guard !inAppRunning, PhoneConfig.exists else { return }
         inAppError = nil
+        LogUploads.apply()
         DiagnosticLog.open()
         DiagnosticLog.write("app: starting tailmux in the app")
         do { try PhoneConfig.migrate() } catch { inAppError = error.localizedDescription; return }
@@ -264,5 +265,6 @@ final class Phone {
         await removeVPN()
         VPNSwitch.paused = false
         PhoneConfig.erase()
+        LogUploads.allow(false)
     }
 }
