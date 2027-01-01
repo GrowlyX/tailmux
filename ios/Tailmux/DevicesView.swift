@@ -34,7 +34,7 @@ struct DevicesView: View {
         let found = q.isEmpty ? store.peers : store.peers.filter {
             [$0.name, $0.alias, $0.fqdn, $0.tailnet].contains { $0.lowercased().contains(q) }
                 || ($0.ips ?? []).contains { $0.hasPrefix(q) }
-                || $0.os?.lowercased() == q
+                || $0.os?.lowercased().hasPrefix(q) == true
         }
         // A tailnet that was removed can't keep the list empty.
         let only = store.tailnets.contains { $0.name == chosen } ? chosen : nil
