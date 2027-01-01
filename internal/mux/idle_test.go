@@ -39,6 +39,11 @@ func TestIdleFor(t *testing.T) {
 	rest()
 	idle(time.Hour)
 
+	home.traffic.inbound.Add(1)
+	idle(0) // a device uses a service here
+	home.traffic.inbound.Add(-1)
+
+	rest()
 	m.exitCfg.Store(&ExitNodeConfig{Tailnet: "home", Node: "exit"})
 	idle(0)
 	m.exitCfg.Store(nil)

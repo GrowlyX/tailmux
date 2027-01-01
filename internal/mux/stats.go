@@ -21,7 +21,9 @@ const HistoryLen = 120
 type traffic struct {
 	rx, tx atomic.Uint64
 	conns  atomic.Int64
-	used   atomic.Int64 // Unix time of the last use, see Mux.IdleFor
+	// inbound is the open connections from devices to a service here.
+	inbound atomic.Int64
+	used    atomic.Int64 // Unix time of the last use, see Mux.IdleFor
 
 	mu             sync.Mutex
 	lastRx, lastTx uint64

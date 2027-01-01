@@ -122,7 +122,7 @@ func newTailnet(cfg TailnetConfig, priority int, o tailnetOpts, onChange func())
 	// local services at all. That also covers the moment between Start
 	// and start's EditPrefs, before shields-up is in force.
 	if !cfg.ShieldsUp {
-		t.srv.RegisterFallbackTCPHandler(forwardInbound)
+		t.srv.RegisterFallbackTCPHandler(t.forwardInbound)
 	}
 	return t
 }
