@@ -84,6 +84,29 @@ final class EndToEndTests: XCTestCase {
         reach("web.alpha", expect: "alpha web", tailnet: "alpha")
     }
 
+    /// Taildrop: the lab's laptop sends a file here, and a photo goes back.
+    func testFiles() throws {
+        let alpha = try XCTUnwrap(env["LAB_ALPHA"], "LAB_ALPHA: alpha's control URL")
+        // With Shields Up nothing could send files here.
+        onboard(alpha: alpha, shieldsUp: false)
+        tap("finish")
+
+        app.tabBars.buttons["Devices"].firstMatch.tap() // two elements once it has a badge
+        tap("files")
+        XCTAssertTrue(app.staticTexts["hello.txt"].firstMatch.waitForExistence(timeout: 60), "the laptop's file arrives")
+        sleep(pause * 2)
+
+        tap("send-laptop.alpha")
+        app.buttons["Photos and videos"].tap()
+        let photo = app.images.matching(NSPredicate(format: "label CONTAINS[c] 'photo'")).firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 20), "the photo library opens")
+        photo.tap()
+        app.buttons["Add"].firstMatch.tap()
+        let sent = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Sent ' AND label CONTAINS 'to laptop'")).firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 30), "the photo is sent")
+        sleep(pause * 2)
+    }
+
     /// Removing the only tailnet leaves the app usable: its devices go
     /// away, tailmux starts again without it, and another can be added.
     func testRemoveEveryTailnet() throws {
@@ -163,7 +186,7 @@ final class EndToEndTests: XCTestCase {
 
     /// Goes through onboarding on the phone up to the sign-in step, with
     /// alpha connected.
-    private func onboard(alpha: String) {
+    private func onboard(alpha: String, shieldsUp: Bool = true) {
         app.launch()
 
         tap("get-started")
@@ -174,6 +197,11 @@ final class EndToEndTests: XCTestCase {
         type("tn-name", "alpha")
         app.buttons["Custom"].tap()
         type("tn-server", alpha)
+        if !shieldsUp {
+            let shields = app.switches["tn-shields"]
+            shields.coordinate(withNormalizedOffset: CGVector(dx: 0.92, dy: 0.5)).tap()
+            XCTAssertEqual(shields.value as? String, "0")
+        }
         tap("tn-add")
 
         // The simulator can't run VPNs: installing fails with an
