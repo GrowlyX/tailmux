@@ -202,6 +202,21 @@ func serviceUninstall() error {
 	return nil
 }
 
+// serviceInstalled asks for no more access than any user has, unlike mgr.
+func serviceInstalled() bool {
+	m, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseServiceHandle(m)
+	s, err := windows.OpenService(m, windows.StringToUTF16Ptr(serviceName), windows.SERVICE_QUERY_STATUS)
+	if err != nil {
+		return false
+	}
+	windows.CloseServiceHandle(s)
+	return true
+}
+
 func serviceStatus() error {
 	m, err := mgr.Connect()
 	if err != nil {
