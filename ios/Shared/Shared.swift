@@ -4,8 +4,11 @@ import TailmuxCore
 /// What the app and its packet tunnel agree on: where the config lives
 /// and how to identify local requests.
 enum Shared {
-    static let appGroup = "group.dev.growlyx.tailmux"
-    static let tunnelBundleID = "dev.growlyx.tailmux.remote.tunnel"
+    /// Both come from Signing.xcconfig, through each target's Info.plist
+    /// and bundle ID.
+    static let appGroup = Bundle.main.object(forInfoDictionaryKey: "TailmuxAppGroup") as? String ?? ""
+    /// Only right in the app: the tunnel is the app's ID plus ".tunnel".
+    static let tunnelBundleID = (Bundle.main.bundleIdentifier ?? "") + ".tunnel"
 
     /// The phone's own tailmux, wherever it runs (app or tunnel).
     static let apiURL = URL(string: "tailmux://phone")!
@@ -22,7 +25,7 @@ enum Shared {
 
     static var configURL: URL { container.appendingPathComponent("config.json") }
     static var stateDir: URL { container.appendingPathComponent("state", isDirectory: true) }
-    static var logURL: URL { stateDir.appendingPathComponent("tailmux.log") }
+    static var logURL: URL { stateDir.appendingPathComponent("diagnostics.log") }
 }
 
 /// Whether the Tailscale libraries may send their logs to Tailscale. Off
@@ -85,7 +88,8 @@ enum PhoneConfig {
     static func migrate() throws {
         var config = read()
         guard var nets = config["tailnets"] as? [[String: Any]] else { throw CocoaError(.fileReadCorruptFile) }
-        try? FileManager.default.removeItem(at: Shared.logURL)
+        // Early builds logged login links here.
+        try? FileManager.default.removeItem(at: Shared.stateDir.appendingPathComponent("tailmux.log"))
         var changed = false
         for i in nets.indices {
             guard let key = nets[i]["auth_key"] as? String, !key.isEmpty, !key.hasPrefix("keychain:") else { continue }

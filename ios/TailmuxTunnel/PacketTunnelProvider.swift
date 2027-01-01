@@ -23,6 +23,19 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     private let applyQueue = DispatchQueue(label: "tailmux.settings")
 
     override func startTunnel(options: [String: NSObject]?) async throws {
+        DiagnosticLog.open()
+        let manual = options?["manual"] as? Bool == true
+        DiagnosticLog.write("tunnel: starting (\(manual ? "from the app" : "by iOS"))")
+        do {
+            try await start(manual: manual)
+        } catch {
+            DiagnosticLog.write("tunnel: did not start: \(error.localizedDescription)")
+            throw error
+        }
+        DiagnosticLog.write("tunnel: started")
+    }
+
+    private func start(manual: Bool) async throws {
         guard PhoneConfig.exists else {
             throw tunnelError("Add a tailnet in the tailmux app first.")
         }
@@ -44,7 +57,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let fd = TailmuxFindTunnelFD()
         guard fd >= 0 else { throw tunnelError("Couldn't find the tunnel's file descriptor.") }
 
-        let manual = options?["manual"] as? Bool == true
         let ready: Bool = await withCheckedContinuation { continuation in
             applyQueue.async { [self] in
                 self.rules = config
@@ -59,6 +71,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
                     else { active = .other }
                     let rule = active == .wifi ? config.wifi :
                         (active == .cellular ? config.cellular : DemandRules.Interface())
+                    DiagnosticLog.write("tunnel: network is \(active.map { "\($0)" } ?? "offline")")
                     let keep = rule.action == .ignore && !config.detect
                     switch self.pathState.update(active, keepSelection: keep) {
                     case .initial:
@@ -99,6 +112,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     override func stopTunnel(with reason: NEProviderStopReason) async {
+        DiagnosticLog.write("tunnel: stopping (reason \(reason.rawValue))")
         applyQueue.sync { clear() }
         TailmuxStop()
     }
@@ -116,6 +130,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     override func sleep() async {
+        DiagnosticLog.write("tunnel: device sleeps")
         applyQueue.sync { asleep = true }
     }
 
@@ -149,6 +164,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
     }
 
     private func fail(_ message: String) {
+        DiagnosticLog.write("tunnel: ending: \(message)")
         clear()
         TailmuxStop()
         cancelTunnelWithError(tunnelError(message))
@@ -180,7 +196,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             self?.applyQueue.async { [weak self] in
                 guard let self, self.pending == id else { return }
                 self.pending = nil
-                if error != nil {
+                if let error {
+                    DiagnosticLog.write("tunnel: applying settings failed: \(error.localizedDescription)")
                     guard self.retries < 3 else {
                         self.fail("Could not restore VPN routes and DNS.")
                         return

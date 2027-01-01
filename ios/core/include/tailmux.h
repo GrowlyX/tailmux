@@ -26,6 +26,11 @@ int TailmuxDemand(char *policy);
 /// Call it before TailmuxStart. It lasts until the process ends.
 void TailmuxDisableLogUploads(void);
 
+/// Logs to the file at path from now on, with login links and keys taken
+/// out. It is kept to two files of 256 KB: path and path.1.
+void TailmuxLogTo(char *path);
+void TailmuxLog(char *message);
+
 /// The packet tunnel's utun descriptor in this process, or -1.
 int TailmuxFindTunnelFD(void);
 

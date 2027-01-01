@@ -68,6 +68,7 @@ and choose **Install service** in the app.
 - [Desktop app](docs/desktop.md): the same for Windows and Linux
 - [iOS app](docs/ios.md): tailmux on iPhone and iPad, as a VPN or as a remote for your Mac
 - [iOS privacy policy](docs/privacy.md): what the iPhone app sends, and to whom
+- [App Review](docs/app-review.md): what Apple's reviewers need to test the iOS app
 - [Updates](docs/updates.md): automatic, and how to turn that off
 - [Development](docs/development.md): the in-process test lab, CI, releases
 - [Compared with other options, and FAQ](docs/comparison.md): fast user switching, a second `tailscaled`, device sharing, Headscale
