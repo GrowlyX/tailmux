@@ -30,6 +30,10 @@ struct DemandRules: Codable {
     /// don't have it.
     var paused: Bool?
 
+    /// Minutes without use after which the tunnel ends itself, where a hostname
+    /// can bring it back. Optional for the same reason.
+    var idle: Int?
+
     var connects: Bool { wifi.action.connects || cellular.action.connects }
 
     var names: [String] {

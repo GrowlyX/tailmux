@@ -289,6 +289,14 @@ one per line. Choose all tailnets or a subset per interface. Save and
 reconnect to use the new rules. A configured exit node also needs its
 own tailnet. Manual switches during an automatic session are temporary.
 
+**Disconnect when unused**, next to hostname detection, turns the VPN off
+once nothing has used a tailnet for 5, 15 or 30 minutes or an hour. Looking up
+a MagicDNS hostname turns it on again. It only applies on networks set to Do
+Nothing, since the other rules would reconnect at once. Open connections, file
+transfers, an exit node and the open app all count as use. While the VPN is
+off, other devices can't reach the phone, and addresses and tailmux's own
+`host.<tailnet>` names don't bring it back.
+
 If a rule excludes a newly added tailnet, the app saves it offline.
 Choose **Enable and sign in** to connect it for setup without editing the
 rule, or **Done** to leave it off. After sign-in, save the On Demand

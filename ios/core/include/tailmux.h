@@ -20,6 +20,11 @@ char *TailmuxStart(char *config_path, int tun_fd, tailmux_settings_fn fn, void *
 /// Stops tailmux and waits for its tailnets to close.
 void TailmuxStop(void);
 void TailmuxRepair(void);
+
+/// How many seconds nothing has used the tailnets. An exit node counts as use,
+/// and so does the app while it is open.
+double TailmuxIdle(void);
+
 int TailmuxDemand(char *policy);
 
 /// Stops the Tailscale libraries from sending their logs to Tailscale.
