@@ -15,8 +15,7 @@ enum PhoneTransport {
         if let json { message["body"] = json }
         let reply = try await exchange(message)
         guard (200..<300).contains(reply.status) else {
-            throw NSError(domain: "tailmux", code: reply.status,
-                          userInfo: [NSLocalizedDescriptionKey: String(decoding: reply.body, as: UTF8.self)])
+            throw failure(reply.status, String(decoding: reply.body, as: UTF8.self))
         }
         return reply.body
     }
@@ -26,7 +25,7 @@ enum PhoneTransport {
         let result: Data?
         if let session {
             guard session.status == .connected || session.status == .reasserting else {
-                throw URLError(.notConnectedToInternet)
+                throw failure(0, "The VPN is off.")
             }
             result = try await withCheckedThrowingContinuation { continuation in
                 do {
@@ -38,7 +37,11 @@ enum PhoneTransport {
         } else {
             result = await PrivateAPI.handle(data)
         }
-        guard let result else { throw URLError(.cannotConnectToHost) }
+        guard let result else { throw failure(0, "tailmux doesn't answer.") }
         return try JSONDecoder().decode(Reply.self, from: result)
+    }
+
+    private static func failure(_ code: Int, _ text: String) -> NSError {
+        NSError(domain: "tailmux", code: code, userInfo: [NSLocalizedDescriptionKey: text])
     }
 }
