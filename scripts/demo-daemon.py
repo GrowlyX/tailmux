@@ -44,7 +44,7 @@ def series(peak, phase, n=120):
 def status():
     return {
         "version": "1.0.0",
-        "tun": {"interface": "utun7", "fake_range": "198.18.0.0/15", "dns": True, "exit_routes": True},
+        "tun": {"interface": "utun7", "fake_range": "198.18.0.0/15", "dns": True, "exit_routes": True, "exit_ipv6": True},
         "exit_node": EXIT,
         "tailnets": [
             {"name": n, "enabled": True, "state": "Running", "suffix": s, "self_ips": ["100.64.0.90"],

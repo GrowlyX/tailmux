@@ -64,8 +64,10 @@ tailnets. Apps then connect over IPv4 through the exit node, and your real IPv6
 address doesn't leak. Names of your local network keep the IPv6 addresses that
 stay on it. Without an exit node, IPv6 works as before.
 
-`tailmux status` shows `exit_routes` and `exit_ipv6` (whether IPv6 goes
-through the exit node) under `tun`. The log says so when it doesn't.
+With an exit node in use, the `tun` line of `tailmux status` shows whether
+traffic is routed to it (`exit routes`) and whether IPv6 is too (`exit IPv6`).
+In the API's `/status` they are `exit_routes` and `exit_ipv6` under `tun`. The
+log says so when IPv6 isn't.
 
 ## Limits
 
