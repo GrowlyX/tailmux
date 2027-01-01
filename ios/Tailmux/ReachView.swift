@@ -61,7 +61,7 @@ struct ReachView: View {
     @ViewBuilder private var suggestions: some View {
         let q = host.trimmingCharacters(in: .whitespaces).lowercased()
         let found = store.peers.filter { p in
-            p.online && (q.isEmpty || p.alias.lowercased().contains(q) || (p.ips ?? []).contains { $0.hasPrefix(q) })
+            p.online && (q.isEmpty || p.alias.lowercased().contains(q) || p.fqdn.lowercased().contains(q) || (p.ips ?? []).contains { $0.hasPrefix(q) })
         }.prefix(12)
         if !found.isEmpty {
             LazyVStack(spacing: 0) {
