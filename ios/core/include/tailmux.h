@@ -23,7 +23,7 @@ void TailmuxRepair(void);
 int TailmuxDemand(char *policy);
 
 /// Stops the Tailscale libraries from sending their logs to Tailscale.
-/// Call it before TailmuxStart. It lasts until the process ends.
+/// It lasts until the process ends.
 void TailmuxDisableLogUploads(void);
 
 /// Logs to the file at path from now on, with login links and keys taken

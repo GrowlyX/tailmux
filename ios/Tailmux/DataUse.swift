@@ -51,10 +51,18 @@ struct DataUseView: View {
             if store.mode == .phone {
                 Section {
                     Toggle("Send logs to Tailscale", isOn: $logs)
-                        .onChange(of: logs) { _, on in LogUploads.allowed = on }
+                        .onChange(of: logs) { _, on in
+                            LogUploads.allowed = on
+                            guard !on else { return }
+                            LogUploads.apply()
+                            // The VPN is a process of its own.
+                            if PhoneTransport.session != nil {
+                                Task { _ = try? await PhoneTransport.request("POST", "logs/off") }
+                            }
+                        }
                         .accessibilityIdentifier("log-uploads")
                 } footer: {
-                    Text("Sends connection logs of every tailnet on this iPhone to Tailscale, including those with their own login server. Only turn it on for a tailnet that requires logging. It applies the next time the VPN starts, or when you reopen the app if tailmux runs without the VPN.")
+                    Text("Sends connection logs of every tailnet on this iPhone to Tailscale, including those with their own login server. Only turn it on for a tailnet that requires logging. Turning it off works right away. Turning it on takes effect the next time the VPN starts. If tailmux runs without the VPN, close it in the app switcher and open it again.")
                 }
             }
         }

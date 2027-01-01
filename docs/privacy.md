@@ -40,8 +40,7 @@ all of it.
 The Tailscale libraries inside the app can send technical logs to Tailscale,
 whichever login server a tailnet uses. tailmux keeps this **off**. You can
 turn it on in **Settings > Data use** for a tailnet that requires it. The logs
-are then sent to Tailscale under its policy, and stop at the next start after
-you turn it off.
+are then sent to Tailscale under its policy until you turn it off.
 
 ## What stays on your device
 

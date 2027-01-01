@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"tailscale.com/envknob"
+
 	"github.com/GrowlyX/tailmux/internal/mux"
 )
 
@@ -24,6 +26,14 @@ func TestPrivateAPI(t *testing.T) {
 		if got := Dispatch(t.Context(), nil, []byte(msg)); got.Status != 400 {
 			t.Errorf("invalid request returned %d", got.Status)
 		}
+	}
+}
+
+// The app tells a running VPN to stop sending logs.
+func TestStopLogUploads(t *testing.T) {
+	t.Cleanup(func() { envknob.Setenv("TS_NO_LOGS_NO_SUPPORT", "") })
+	if got := Dispatch(t.Context(), nil, []byte(`{"method":"POST","path":"logs/off"}`)); got.Status != 200 || got.Body == nil || !envknob.NoLogsNoSupport() {
+		t.Errorf("%+v, uploads off: %v", got, envknob.NoLogsNoSupport())
 	}
 }
 
