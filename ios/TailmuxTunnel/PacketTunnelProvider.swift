@@ -26,7 +26,11 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let manual = options?["manual"] as? Bool == true
         DiagnosticLog.write("tunnel: starting (\(manual ? "from the app" : "by iOS"))")
         do {
-            try await start(manual: manual)
+            // The kill switch's own rule starts this again after it failed, not
+            // for a hostname, so what was connected comes back. A paused one
+            // has no such rule, and then it is a hostname.
+            let again = protocolConfiguration.includeAllNetworks && DemandRules.load(protocolConfiguration).paused != true
+            try await start(manual: manual || again)
         } catch {
             DiagnosticLog.write("tunnel: did not start: \(error.localizedDescription)")
             throw error

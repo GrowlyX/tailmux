@@ -40,6 +40,7 @@ extension ExitStatus {
 /// The path internet traffic takes, then the ways to change it.
 struct ExitNodesView: View {
     @Environment(Store.self) private var store
+    @Environment(Phone.self) private var phone
     @State private var query = ""
 
     private static let advertise = "tailscale set --advertise-exit-node"
@@ -49,12 +50,13 @@ struct ExitNodesView: View {
         let searching = !store.exitNodes.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty
         Page(title: "Exit node", pushed: true) {
             path
+            if store.mode == .phone && phone.vpnInstalled && !searching && (!store.exitNodes.isEmpty || phone.killSwitch) { killSwitch }
             if !store.exitNodes.isEmpty { SearchField(prompt: "Search devices and places", text: $query) }
             if !searching && (!store.exitNodes.isEmpty || store.exitNode != nil) || !catalog.own.isEmpty {
                 Pane {
                     grid {
                         if !searching {
-                            ExitTile(title: "Direct", selected: store.exitNode == nil) {
+                            ExitTile(title: "Direct", selected: store.exitNode == nil && !store.exitNodes.contains(where: \.isSelected)) {
                                 Image(systemName: "arrow.right").font(.subheadline.weight(.medium))
                             } action: { store.setExitNode(nil) }
                         }
@@ -89,7 +91,8 @@ struct ExitNodesView: View {
             HStack(alignment: .top, spacing: 2) {
                 StartStop()
                 if let exit = store.exitNode {
-                    PathLine(state: exit.active ? .made : .failed)
+                    let active = exit.active && !vpnOff
+                    PathLine(state: active ? .made : .failed)
                     PathStop(exit.location?.city ?? exit.location?.country ?? exit.displayName, detail: exit.location?.country ?? exit.tailnet) {
                         if let flag = exit.location?.flag, !flag.isEmpty {
                             Text(flag).font(.system(size: 26))
@@ -97,16 +100,45 @@ struct ExitNodesView: View {
                             OSIcon(os: store.peer(exit.tailnet, exit.displayName)?.os, size: 23)
                         }
                     }
-                    PathLine(state: exit.active ? .made : .idle)
+                    PathLine(state: active ? .made : .idle)
                 } else {
                     PathLine(state: .idle)
                 }
                 PathStop("Internet") { Image(systemName: "globe").font(.system(size: 23)) }
             }
             .padding(.top, 8)
-            if let exit = store.exitNode, !exit.active {
+            if vpnOff, store.exitNode != nil {
+                Notice(text: phone.vpnError ?? "The VPN is off.")
+            } else if let exit = store.exitNode, !exit.active {
                 Notice(text: "Blocked: \(exit.error ?? "the exit node isn't available")")
             }
+        }
+    }
+
+    /// What tailmux said last about the exit node doesn't count then.
+    private var vpnOff: Bool { store.mode == .phone && phone.vpnInstalled && !phone.vpnOn }
+
+    private var killSwitch: some View {
+        Pane {
+            Card {
+                Toggle(isOn: Binding(get: { phone.killSwitch }, set: { on in
+                    phone.killSwitch = on
+                    // Also while the VPN is off, when nobody says what the exit node is.
+                    if !on { Task { await phone.setBlocking(false) } }
+                })) {
+                    SettingLabel("Kill switch", "Blocks the internet while the VPN connects and usually if it crashes. Turning it on or off reconnects the VPN.")
+                }
+                .toggleStyle(PillSwitchStyle())
+                .disabled(phone.savingRules)
+                .accessibilityIdentifier("kill-switch")
+                .row()
+                if phone.killSwitch {
+                    Hairline()
+                    Notice(text: "Turn it or the VPN off before you update Tailmux. Otherwise this iPhone can stay offline until you restart it.")
+                }
+            }
+            Text("Only while an exit node is on. Your local network still works, and turning the VPN off in Tailmux ends it.")
+                .font(.caption).foregroundStyle(Theme.fg2).padding(.horizontal, 9).padding(.bottom, 4)
         }
     }
 

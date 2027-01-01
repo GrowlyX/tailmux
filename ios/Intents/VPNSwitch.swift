@@ -41,7 +41,7 @@ enum VPNSwitch {
                     try await m.saveToPreferences()
                     try await m.loadFromPreferences()
                 }
-                if rules(m).paused == true { try await setRules(m, paused: false) }
+                if m.demand.paused == true { try await setPaused(m, false) }
                 try m.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)])
                 // It counts as disconnected until iOS has launched the tunnel.
                 try await wait(m, for: 3, until: { $0 != .disconnected })
@@ -51,26 +51,17 @@ enum VPNSwitch {
             guard isOn(m.connection.status) else { throw VPNSwitchError.didNotStart }
             guard m.connection.status != .connecting else { throw VPNSwitchError.tooSlow }
         } else {
-            if m.isOnDemandEnabled, rules(m).connects { try await setRules(m, paused: true) } // they would start the VPN again
+            if m.isOnDemandEnabled, m.demand.connects || m.blocks { try await setPaused(m, true) } // they would start the VPN again
             m.connection.stopVPNTunnel()
             try await wait(m, until: { $0 == .disconnected || $0 == .invalid })
             guard m.connection.status != .disconnecting else { throw VPNSwitchError.tooSlow }
         }
     }
 
-    private static func rules(_ m: NETunnelProviderManager) -> DemandRules { .load(m.protocolConfiguration) }
-
-    private static func setRules(_ m: NETunnelProviderManager, paused: Bool) async throws {
-        guard let proto = m.protocolConfiguration as? NETunnelProviderProtocol else { return }
-        var rules = rules(m)
-        rules.enabled = true
+    private static func setPaused(_ m: NETunnelProviderManager, _ paused: Bool) async throws {
+        var rules = m.demand
         rules.paused = paused ? true : nil
-        var config = proto.providerConfiguration ?? [:]
-        config["rules"] = try JSONEncoder().encode(rules)
-        proto.providerConfiguration = config
-        m.protocolConfiguration = proto
-        m.onDemandRules = rules.vpnRules()
-        m.isOnDemandEnabled = true
+        try m.setDemand(rules)
         try await m.saveToPreferences()
         try await m.loadFromPreferences()
     }
