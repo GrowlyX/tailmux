@@ -49,8 +49,8 @@ struct DemandView: View {
                             }
                             Picker("Disconnect when unused", selection: $rules.idle) {
                                 Text("Never").tag(Int?.none)
-                                ForEach([5, 15, 30], id: \.self) { Text("After \($0) minutes").tag(Int?.some($0)) }
-                                Text("After 1 hour").tag(Int?.some(60))
+                                ForEach([5, 15, 30], id: \.self) { Text("\($0) minutes").tag(Int?.some($0)) }
+                                Text("1 hour").tag(Int?.some(60))
                             }
                             .accessibilityIdentifier("idle")
                         }
