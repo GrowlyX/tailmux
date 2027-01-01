@@ -12,10 +12,9 @@ The app has four tabs:
 
 - **Tailnets**: how many tailnets are connected and where tailmux is running.
   Below that, a card per tailnet with its switch, devices and traffic, then the
-  exit node and the totals. On the
-  iPhone, **Add** joins another tailnet. A tailnet's page has its IPs, subnet
-  routes, policies, the Tailnet Lock signing command, and logging out or
-  removing it.
+  exit node and the totals. On the iPhone, **Add** joins another tailnet. A
+  tailnet's page has its IPs, subnet routes, policies, the Tailnet Lock signing
+  command, and logging out or removing it.
 - **Devices**: every device in every tailnet, with what it runs and when an
   offline one was last seen. Search by name, IP or system. Tap one to copy its
   name; hold it to copy an address or open it in Reach.
