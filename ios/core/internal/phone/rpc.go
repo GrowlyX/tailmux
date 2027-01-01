@@ -49,10 +49,6 @@ func Dispatch(ctx context.Context, m *mux.Mux, msg []byte) reply {
 	if r.Method == "POST" && r.Path == "fetch" {
 		return fetch(ctx, m, r.Host)
 	}
-	if r.Method == "POST" && r.Path == "logs/off" {
-		StopLogUploads()
-		return reply{200, []byte{}}
-	}
 	if r.Method == "GET" && r.Path == "memory" {
 		m, ok := ReadMemory()
 		if !ok {
@@ -96,12 +92,6 @@ func Dispatch(ctx context.Context, m *mux.Mux, msg []byte) reply {
 		return reply{w.Code, []byte{}}
 	}
 	return reply{w.Code, w.Body.Bytes()}
-}
-
-// StopLogUploads keeps the nodes' logs off Tailscale's servers from now on,
-// in this process.
-func StopLogUploads() {
-	mux.DisableLogUploads("log uploads are off. Turn on Settings > Data use > Send logs to Tailscale, then restart tailmux.")
 }
 
 func fetch(ctx context.Context, m *mux.Mux, raw string) reply {

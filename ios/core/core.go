@@ -219,7 +219,7 @@ func (i *instance) stop() {
 //
 //export TailmuxDisableLogUploads
 func TailmuxDisableLogUploads() {
-	phone.StopLogUploads()
+	mux.DisableLogUploads("log uploads are off. Turn on Settings > Data use > Send logs to Tailscale, then restart tailmux.")
 }
 
 //export TailmuxRepair

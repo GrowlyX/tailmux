@@ -258,6 +258,6 @@ final class Phone {
         await removeVPN()
         UserDefaults.standard.removeObject(forKey: "vpnPaused")
         PhoneConfig.erase()
-        LogUploads.allowed = false
+        LogUploads.allow(false)
     }
 }
