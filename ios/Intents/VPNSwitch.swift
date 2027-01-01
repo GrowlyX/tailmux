@@ -88,11 +88,11 @@ enum VPNSwitchError: Error, CustomLocalizedStringResourceConvertible {
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
-        case .notInstalled: return "Open tailmux and install its VPN first."
-        case .didNotStart: return "The VPN didn't start. Open tailmux to see why."
-        case .tooSlow: return "The VPN is taking long. Open tailmux to see how it goes."
-        case .off: return "tailmux's VPN is off."
-        case .unknownTailnet: return "tailmux has no tailnet with that name."
+        case .notInstalled: return "Open Tailmux and install its VPN first."
+        case .didNotStart: return "The VPN didn't start. Open Tailmux to see why."
+        case .tooSlow: return "The VPN is taking long. Open Tailmux to see how it goes."
+        case .off: return "Tailmux's VPN is off."
+        case .unknownTailnet: return "Tailmux has no tailnet with that name."
         }
     }
 }

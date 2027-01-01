@@ -59,7 +59,7 @@ struct RootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .tint(Theme.fg)
-        .alert("tailmux", isPresented: Binding(
+        .alert("Tailmux", isPresented: Binding(
             get: { store.actionError != nil },
             set: { if !$0 { store.actionError = nil } }
         )) {
@@ -89,7 +89,7 @@ struct OfflineView: View {
     var body: some View {
         Pane {
             VStack(spacing: 6) {
-                Text(vpnOff ? "VPN off" : "Can't reach tailmux").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.fg)
+                Text(vpnOff ? "VPN off" : "Can't reach Tailmux").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.fg)
                 Text(reason).font(.footnote).foregroundStyle(Theme.fg2).multilineTextAlignment(.center)
                 if vpnOff {
                     Button("Turn on") { phone.connectVPN() }.buttonStyle(PillButtonStyle(prominent: true))

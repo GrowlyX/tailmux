@@ -4,7 +4,7 @@ import AppIntents
 
 /// What the widget's button runs.
 struct SwitchVPN: AppIntent {
-    static let title: LocalizedStringResource = "tailmux VPN"
+    static let title: LocalizedStringResource = "Tailmux VPN"
     static let isDiscoverable = false
 
     @Parameter(title: "On")
@@ -23,7 +23,7 @@ struct SwitchVPN: AppIntent {
 /// The same for the Control Center toggle.
 @available(iOS 18.0, *)
 struct SetVPNControl: SetValueIntent {
-    static let title: LocalizedStringResource = "tailmux VPN"
+    static let title: LocalizedStringResource = "Tailmux VPN"
     static let isDiscoverable = false
 
     @Parameter(title: "On")

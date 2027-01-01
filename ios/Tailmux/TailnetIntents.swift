@@ -5,9 +5,9 @@ import NetworkExtension
 // extension has too in there, where it can't find TailmuxShortcuts and fails.
 
 struct SetVPN: AppIntent {
-    static let title: LocalizedStringResource = "Turn tailmux On or Off"
-    static let description = IntentDescription("Turns the tailmux VPN on or off.")
-    static var parameterSummary: some ParameterSummary { Summary("Turn tailmux \(\.$on)") }
+    static let title: LocalizedStringResource = "Turn Tailmux On or Off"
+    static let description = IntentDescription("Turns the Tailmux VPN on or off.")
+    static var parameterSummary: some ParameterSummary { Summary("Turn Tailmux \(\.$on)") }
 
     @Parameter(title: "On", default: true, displayName: .init(true: "on", false: "off"))
     var on: Bool
@@ -23,12 +23,12 @@ struct SetVPN: AppIntent {
 }
 
 struct IsVPNOn: AppIntent {
-    static let title: LocalizedStringResource = "Is tailmux On?"
-    static let description = IntentDescription("Tells whether the tailmux VPN is on.")
+    static let title: LocalizedStringResource = "Is Tailmux On?"
+    static let description = IntentDescription("Tells whether the Tailmux VPN is on.")
 
     func perform() async throws -> some IntentResult & ReturnsValue<Bool> & ProvidesDialog {
         let on = await VPNSwitch.isOn()
-        return .result(value: on, dialog: on ? "tailmux is on." : "tailmux is off.")
+        return .result(value: on, dialog: on ? "Tailmux is on." : "Tailmux is off.")
     }
 }
 
@@ -51,7 +51,7 @@ struct TailnetQuery: EnumerableEntityQuery {
 /// Only in the app: it is the one that can send messages to its tunnel.
 struct SetTailnet: AppIntent {
     static let title: LocalizedStringResource = "Turn a Tailnet On or Off"
-    static let description = IntentDescription("Turns one tailnet on or off while the tailmux VPN is on.")
+    static let description = IntentDescription("Turns one tailnet on or off while the Tailmux VPN is on.")
     static var parameterSummary: some ParameterSummary { Summary("Turn \(\.$tailnet) \(\.$on)") }
 
     @Parameter(title: "Tailnet") var tailnet: TailnetEntity

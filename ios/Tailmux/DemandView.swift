@@ -23,7 +23,7 @@ struct DemandView: View {
             Section {
                 Toggle("On Demand", isOn: $rules.enabled).accessibilityIdentifier("vpn-on-demand")
             } footer: {
-                Text("Connects tailmux by itself. Always, Only On and Except On pause while you have the VPN off in tailmux. After using another app's VPN, turn tailmux on once to bring all rules back.")
+                Text("Connects Tailmux by itself. Always, Only On and Except On pause while you have the VPN off in Tailmux. After using another app's VPN, turn Tailmux on once to bring all rules back.")
             }
             if rules.enabled {
                 Section {

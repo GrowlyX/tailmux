@@ -37,7 +37,7 @@ targets:
     info:
       path: Tailmux/Info.plist
       properties:
-        CFBundleDisplayName: tailmux
+        CFBundleDisplayName: Tailmux
         TailmuxAppGroup: $(TAILMUX_APP_GROUP)
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -47,7 +47,7 @@ targets:
         # Received files show up in the Files app.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
-        NSLocalNetworkUsageDescription: tailmux connects to the tailmux daemon on your network.
+        NSLocalNetworkUsageDescription: Tailmux connects to the Tailmux daemon on your network.
         # Tailnet devices and a Mac's daemon are plain HTTP, over Tailscale's
         # encryption. Reach opens their names, which iOS doesn't count as local.
         NSAppTransportSecurity:
@@ -81,7 +81,7 @@ targets:
     info:
       path: TailmuxTunnel/Info.plist
       properties:
-        CFBundleDisplayName: tailmux
+        CFBundleDisplayName: Tailmux
         TailmuxAppGroup: $(TAILMUX_APP_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
@@ -118,7 +118,7 @@ targets:
     info:
       path: TailmuxWidgets/Info.plist
       properties:
-        CFBundleDisplayName: tailmux
+        CFBundleDisplayName: Tailmux
         TailmuxAppGroup: $(TAILMUX_APP_GROUP)
         TailmuxBundleID: $(TAILMUX_BUNDLE_ID)
         NSExtension:

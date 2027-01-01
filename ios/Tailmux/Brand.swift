@@ -28,11 +28,11 @@ struct Wordmark: View {
     var size: CGFloat
 
     var body: some View {
-        (Text("tail").font(.system(size: size, weight: .light))
+        (Text("Tail").font(.system(size: size, weight: .light))
             + Text("mux").font(.system(size: size, weight: .bold)))
             .tracking(-0.3)
             .foregroundStyle(Theme.fg)
-            .accessibilityLabel("tailmux")
+            .accessibilityLabel("Tailmux")
     }
 }
 

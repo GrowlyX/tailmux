@@ -139,7 +139,7 @@ struct FilesView: View {
                     }
                     if received.isEmpty { Text("Nothing yet").font(.footnote).foregroundStyle(Theme.fg2).row() }
                 }
-                note("Also in the Files app, in the tailmux folder." + shielded)
+                note("Also in the Files app, in the Tailmux folder." + shielded)
             }
             Pane("Send to") {
                 Card {

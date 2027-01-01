@@ -97,7 +97,7 @@ shuts it down completely, and its memory comes free within a few seconds.
 
 **Devices > Files** sends photos, videos and files to your own devices and to
 those a tailnet's policy lets you send to. Received files appear there and in
-the iOS Files app, in the tailmux folder. Files whose name starts with a dot
+the iOS Files app, in the Tailmux folder. Files whose name starts with a dot
 show only in tailmux, because the Files app hides them.
 
 Other devices can't send to this iPhone through a tailnet with Shields Up, which
@@ -113,11 +113,11 @@ size doesn't count towards the tunnel's memory limit.
 These switch the VPN without opening the app. Install the VPN in the app first.
 
 - **Home screen widget**: lists your tailnets and turns the VPN on or off.
-- **Control Center** (iOS 18 and later): a tailmux toggle, also for the Lock
+- **Control Center** (iOS 18 and later): a Tailmux toggle, also for the Lock
   Screen and the Action button.
-- **Shortcuts and Siri**: turn tailmux on or off, turn one tailnet on or off
+- **Shortcuts and Siri**: turn Tailmux on or off, turn one tailnet on or off
   while the VPN is on, and ask whether it is on. Use them in automations, for
-  example to turn tailmux on when you leave home.
+  example to turn Tailmux on when you leave home.
 
 Turning the VPN off this way pauses VPN On Demand until you turn the VPN on
 again, as in the app. iOS limits how often it updates a widget or control in the
