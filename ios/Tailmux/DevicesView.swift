@@ -9,7 +9,7 @@ struct DevicesView: View {
         let shown = q.isEmpty ? store.peers : store.peers.filter {
             [$0.name, $0.alias, $0.fqdn, $0.tailnet].contains { $0.lowercased().contains(q) }
                 || ($0.ips ?? []).contains { $0.hasPrefix(q) }
-                || $0.os?.lowercased() == q
+                || $0.os?.lowercased().hasPrefix(q) == true
         }
         Group {
             if store.status == nil && store.offline != nil {
