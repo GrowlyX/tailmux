@@ -66,8 +66,25 @@ ports 41055 and 41056 are closed.
 iOS runs one VPN at a time. Turning on tailmux's stops the official Tailscale
 app's, and the other way round. An app's On Demand rules rest until you turn
 its VPN on again. iOS also stops a VPN extension that uses more than about
-50 MB. tailmux caps its Go heap at 36 MB. In the simulator, two lab tailnets
-added about 8 MB to the app's footprint, but large tailnets will use more.
+50 MB. The tunnel limits Go to two processors and collects garbage earlier
+to keep memory use down. Go's 42 MiB soft limit includes stacks and runtime
+metadata. Large tailnets can still push the extension over the iOS limit.
+
+A tailnet needs the most memory while it connects, so on iOS the tailnets
+connect one after another: the exit node's first, then in the order of the
+list. One that can't connect holds up the next for five seconds at most. One
+that won't fit starts out paused.
+
+When the VPN gets close to the limit, tailmux first hands unused memory back
+to iOS. If that isn't enough, it pauses a tailnet: the last one in
+the list, except the exit node's, the last one running, and those you turned
+on by hand while others remain. The app shows it as **Paused to save memory**.
+If it was running, its names and routes stay reserved, so nothing meant for it
+leaves over the open network. It runs again when you turn it on, which pauses
+another one if needed, when an On Demand rule picks it again and it fits, or when
+you restart the VPN. Changing a policy restarts a running tailnet, so that can
+pause another one too. A paused tailnet stays paused. Turning a tailnet off
+shuts it down completely, and its memory comes free within a few seconds.
 
 ## Diagnostics log
 
@@ -75,6 +92,10 @@ added about 8 MB to the app's footprint, but large tailnets will use more.
 and stops with the reason iOS gave, network changes, failed settings,
 connections and errors. It is still there after iOS ended the VPN, and you
 can share it as a text file or clear it.
+
+While tailmux runs, the log also records its memory use: on a new peak, after a
+change of 2 MB (at most once a minute), and every five minutes. Settings >
+Diagnostics shows the current numbers.
 
 The log is two files of at most 256 KB in the app group, and leaves the
 phone only when you share it. The core takes out login links, auth keys
@@ -149,6 +170,9 @@ LAB_CONFIG=/tmp/lab.json ios/scripts/e2e.sh
 `go test ./internal/tun -run TestStartOn` checks the VPN path without a phone.
 It runs tailmux on a stand-in device and checks the routes and DNS it asks for,
 then resolves and fetches `web.bravo` through that device.
+
+[Testing on an iPhone](ios-device-test.md) is the plan for memory and
+reliability on a real device, with a lab the phone can join.
 
 ## Testing VPN recovery on a device
 

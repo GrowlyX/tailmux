@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"runtime/debug"
 	"strings"
 	"sync"
@@ -29,9 +30,8 @@ import (
 
 	"github.com/GrowlyX/tailmux/internal/mux"
 	"github.com/GrowlyX/tailmux/internal/tun"
+	"github.com/GrowlyX/tailmux/ios/core/internal/phone"
 )
-
-func main() {}
 
 type instance struct {
 	workers sync.WaitGroup
@@ -60,6 +60,9 @@ func TailmuxStart(configPath *C.char, tunFD C.int, fn C.tailmux_settings_fn, fnC
 	defer mu.Unlock()
 	if running != nil {
 		return C.CString("tailmux is already running")
+	}
+	if tunFD >= 0 {
+		tuneTunnel(tunnelProcs, tunnelGC, tunnelLimitMB)
 	}
 	inst, err := start(C.GoString(configPath), int(tunFD), func(s tun.Settings) {
 		b, _ := json.Marshal(s)
@@ -100,12 +103,38 @@ func TailmuxFindTunnelFD() C.int {
 	return -1
 }
 
-// TailmuxSetMemoryLimit caps the Go heap, in bytes. Packet tunnels are
-// killed above about 50 MB.
-//
-//export TailmuxSetMemoryLimit
-func TailmuxSetMemoryLimit(bytes C.longlong) {
-	debug.SetMemoryLimit(int64(bytes))
+const (
+	// WireGuard starts three workers per Go processor per tailnet.
+	tunnelProcs = 2
+	// Collect early on small networks. A tight limit alone makes Go
+	// collect continuously once large peer maps fill the budget.
+	tunnelGC      = 30
+	tunnelLimitMB = 42
+)
+
+func tuneTunnel(procs, gc int, limitMB int64) {
+	runtime.GOMAXPROCS(procs)
+	debug.SetGCPercent(gc)
+	debug.SetMemoryLimit(limitMB << 20)
+}
+
+// openTunnel turns the packet tunnel's descriptor into a device. The memory
+// probe has none and replaces it.
+var openTunnel = func(fd int) (wgtun.Device, error) {
+	// The provider owns the original descriptor for its whole lifetime.
+	owned, err := unix.Dup(fd)
+	if err != nil {
+		return nil, err
+	}
+	file := os.NewFile(uintptr(owned), "utun")
+	// No MTU: iOS refuses to let an app set it. It comes with the
+	// tunnel's network settings instead.
+	dev, err := wgtun.CreateTUNFromFile(file, 0)
+	if err != nil {
+		file.Close()
+		return nil, fmt.Errorf("packet tunnel: %w", err)
+	}
+	return dev, nil
 }
 
 func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err error) {
@@ -123,7 +152,7 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 			starting.stop()
 		}
 	}()
-	m := mux.New(cfg, mux.Options{ResolveAuthKey: lookupKey})
+	m := mux.New(cfg, mux.Options{ResolveAuthKey: lookupKey, Room: &phone.MemoryRoom{Free: debug.FreeOSMemory}})
 	m.ConfigPath = path
 	inst.m = m
 	if fd >= 0 && nextPolicy != nil {
@@ -138,18 +167,9 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 	ctx, cancel := context.WithCancel(context.Background())
 	inst.ctx, inst.cancel = ctx, cancel
 	if fd >= 0 {
-		// The provider owns the original descriptor for its whole lifetime.
-		owned, err := unix.Dup(fd)
+		dev, err := openTunnel(fd)
 		if err != nil {
 			return nil, err
-		}
-		file := os.NewFile(uintptr(owned), "utun")
-		// No MTU: iOS refuses to let an app set it. It comes with the
-		// tunnel's network settings instead.
-		dev, err := wgtun.CreateTUNFromFile(file, 0)
-		if err != nil {
-			file.Close()
-			return nil, fmt.Errorf("packet tunnel: %w", err)
 		}
 		sys, err := tun.StartOn(ctx, m, cfg, dev, apply)
 		if err != nil {
@@ -167,6 +187,7 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 			return map[string]any{"interface": sys.Interface(), "fake_range": sys.FakeIPs().Prefix().String(), "dns": true}
 		}
 	}
+	inst.workers.Go(func() { watchMemory(ctx, m) })
 	// Tailnets that need a login keep trying in the background; the app
 	// shows their login links from /status.
 	inst.workers.Add(1)

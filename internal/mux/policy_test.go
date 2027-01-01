@@ -186,6 +186,101 @@ func TestSetPolicyKeepsTailnetOff(t *testing.T) {
 	}
 }
 
+// With Options.Room a policy change keeps to its rules: a paused tailnet
+// stays paused and reserved, one whose turn hasn't come isn't started for an
+// On Demand rule that leaves it out, and one that no longer fits is paused.
+func TestSetPolicyWithRoom(t *testing.T) {
+	full := false
+	m := New(&Config{StateDir: t.TempDir(), Tailnets: []TailnetConfig{
+		{Name: "one", State: "one", ControlURL: "http://127.0.0.1:1"},
+		{Name: "two", State: "two", ControlURL: "http://127.0.0.1:1"},
+	}}, Options{Room: roomFunc(func(bool) bool { return !full })})
+	defer func() { m.Close() }()
+	m.ctx = t.Context()
+	on, off := true, false
+	set := func(name string, p Policy) *Tailnet {
+		t.Helper()
+		next, err := m.SetPolicy(name, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	claims := Snapshot{Name: "one", Running: true, Suffix: "one.ts.net", SplitDNS: []string{"corp.internal"}, OverrideDNS: true,
+		Peers: []Peer{{Name: "web", FQDN: "web.one.ts.net", Routes: []netip.Prefix{netip.MustParsePrefix("198.51.100.0/24")}}}}
+	reserved := func(when string) {
+		t.Helper()
+		tn := m.get("one")
+		if tn.Status().Paused == "" || tn.Enabled() || tn.hasStarted() {
+			t.Errorf("%s: %+v, started %v; want it paused", when, tn.Status(), tn.hasStarted())
+		}
+		if d := m.Router().RouteName("web.one.ts.net"); d.Tailnet != "one" {
+			t.Errorf("%s: its name goes to %q", when, d.Tailnet)
+		}
+		if tn.Snapshot().OverrideDNS {
+			t.Errorf("%s: takes every DNS query", when)
+		}
+	}
+
+	// It runs, and there is room for it again.
+	if err := m.get("one").start(m.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.get("two").start(m.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if next := set("one", Policy{ShieldsUp: &on}); !next.up.Load() || !next.Enabled() {
+		t.Errorf("not running after the change: %+v", next.Status())
+	}
+	// It doesn't fit any more, and nothing can make way.
+	full = true
+	tn := m.get("one")
+	tn.stopWatch() // or it would drop the claims
+	tn.refreshMu.Lock()
+	tn.mu.Lock()
+	tn.snap = claims
+	tn.mu.Unlock()
+	tn.refreshMu.Unlock()
+	set("one", Policy{ShieldsUp: &off})
+	reserved("without room")
+	// Room or not, only the user brings it back.
+	full = false
+	set("one", Policy{ShieldsUp: &on})
+	reserved("paused")
+	if !m.Router().RouteIP(netip.MustParseAddr("198.51.100.3")).OK() {
+		t.Error("its route is no longer reserved")
+	}
+	set("one", Policy{PeerOnly: &on})
+	reserved("paused, peers only")
+	if m.Router().RouteIP(netip.MustParseAddr("198.51.100.3")).OK() {
+		t.Error("peers only still reserves a subnet route")
+	}
+	if err := m.SetEnabled(t.Context(), "one", true); err != nil {
+		t.Fatal(err)
+	}
+	if tn := m.get("one"); !tn.up.Load() || tn.Status().Paused != "" || !tn.cfg.PeerOnly || !tn.cfg.ShieldsUp {
+		t.Errorf("after turning it on: %+v %+v", tn.Status(), tn.cfg)
+	}
+
+	// Off stays off.
+	if err := m.SetEnabled(t.Context(), "two", false); err != nil {
+		t.Fatal(err)
+	}
+	if next := set("two", Policy{ShieldsUp: &on}); next.hasStarted() || next.Enabled() || next.Status().Paused != "" {
+		t.Errorf("a tailnet that is off: %+v", next.Status())
+	}
+
+	// On Demand leaves it out, but Start hasn't got to it yet.
+	d := New(&Config{StateDir: t.TempDir(), Tailnets: []TailnetConfig{{Name: "one"}, {Name: "two"}}}, m.opts)
+	if err := d.ConfigureDemand(Demand{Selected: []string{"two"}}); err != nil {
+		t.Fatal(err)
+	}
+	d.ctx = t.Context()
+	if next, err := d.SetPolicy("one", Policy{ShieldsUp: &on}); err != nil || next.hasStarted() || next.Enabled() {
+		t.Errorf("started a tailnet no rule picked: %v", err)
+	}
+}
+
 // A change that couldn't be saved is saved by asking again.
 func TestSetPolicySavesOnRetry(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
