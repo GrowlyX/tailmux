@@ -84,6 +84,25 @@ you restart the VPN. Changing a policy restarts a running tailnet, so that can
 pause another one too. A paused tailnet stays paused. Turning a tailnet off
 shuts it down completely, and its memory comes free within a few seconds.
 
+## Widget, Control Center and Shortcuts
+
+These switch the VPN without opening the app. Install the VPN in the app first.
+
+- **Home screen widget**: lists your tailnets and turns the VPN on or off.
+- **Control Center** (iOS 18 and later): a tailmux toggle, also for the Lock
+  Screen and the Action button.
+- **Shortcuts and Siri**: turn tailmux on or off, turn one tailnet on or off
+  while the VPN is on, and ask whether it is on. Use them in automations, for
+  example to turn tailmux on when you leave home.
+
+Turning the VPN off this way pauses VPN On Demand until you turn the VPN on
+again, as in the app. A change made in iOS Settings shows in the widget the
+next time you open the app, or within about half an hour: the tunnel doesn't
+update it, to save memory.
+
+The widget extension (`ios/TailmuxWidgets`) needs its own bundle ID, with the
+same Network Extension and App Groups capabilities as the app and the tunnel.
+
 ## Diagnostics log
 
 **Settings > Diagnostics > Log** shows what tailmux and the VPN did: starts

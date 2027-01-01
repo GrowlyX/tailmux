@@ -52,14 +52,19 @@ final class Phone {
 
     func loadVPN() async {
         do {
-            let all = try await NETunnelProviderManager.loadAllFromPreferences()
-            manager = all.first { ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == Shared.tunnelBundleID }
+            manager = try await VPNSwitch.manager()
             vpnInstalled = manager != nil
             watch()
         } catch {
             vpnUnavailable = true
             vpnError = error.localizedDescription
         }
+    }
+
+    /// Picks up changes made outside the app.
+    func reloadVPN() async {
+        guard vpnInstalled, !savingRules else { return }
+        await loadVPN()
     }
 
     /// Adds tailmux to Settings › VPN. iOS asks the user to allow it.
@@ -106,7 +111,7 @@ final class Phone {
                 watch() // the rules count again
                 if rules.paused == true { await setOnDemand(true) }
                 try manager.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)])
-                UserDefaults.standard.removeObject(forKey: "vpnPaused")
+                VPNSwitch.paused = false
             } catch {
                 vpnError = Phone.describe(error)
             }
@@ -115,7 +120,7 @@ final class Phone {
 
     func disconnectVPN() {
         guard !savingRules else { return }
-        UserDefaults.standard.set(true, forKey: "vpnPaused")
+        VPNSwitch.paused = true
         if onDemand && rules.connects {
             Task {
                 await setOnDemand(true, paused: true)
@@ -151,7 +156,7 @@ final class Phone {
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
             watch()
-            if onDemand && !paused { UserDefaults.standard.removeObject(forKey: "vpnPaused") }
+            if onDemand && !paused { VPNSwitch.paused = false }
         } catch {
             vpnError = Self.describe(error)
             await loadVPN()
@@ -164,6 +169,7 @@ final class Phone {
         manager = nil
         vpnInstalled = false
         vpnStatus = .invalid
+        Kind.reload()
     }
 
     private func watch() {
@@ -178,6 +184,7 @@ final class Phone {
                 guard let self else { return }
                 let before = self.vpnStatus
                 self.vpnStatus = self.manager?.connection.status ?? .invalid
+                Kind.reload()
                 if [.connecting, .connected].contains(self.vpnStatus) { self.vpnError = nil }
                 if self.vpnStatus == .disconnected, before != .disconnected { self.explainStop() }
             }
@@ -240,7 +247,7 @@ final class Phone {
     func ensureRunning() {
         guard PhoneConfig.exists else { return }
         if vpnInstalled {
-            guard !onDemand, !UserDefaults.standard.bool(forKey: "vpnPaused") else { return }
+            guard !onDemand, !VPNSwitch.paused else { return }
             // Opening the app doesn't take over from another app's VPN.
             guard manager?.isEnabled == true else { return }
             if vpnStatus == .disconnected || vpnStatus == .invalid { connectVPN() }
@@ -255,7 +262,7 @@ final class Phone {
         if rules.enabled { await setOnDemand(false) }
         manager?.connection.stopVPNTunnel()
         await removeVPN()
-        UserDefaults.standard.removeObject(forKey: "vpnPaused")
+        VPNSwitch.paused = false
         PhoneConfig.erase()
     }
 }
