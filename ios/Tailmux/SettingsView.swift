@@ -1,5 +1,6 @@
 import NetworkExtension
 import SwiftUI
+import TailmuxCore
 
 struct SettingsView: View {
     @Environment(Store.self) private var store
@@ -37,7 +38,9 @@ struct SettingsView: View {
                     .accessibilityIdentifier("reset")
                 }
             }
+            if store.mode == .phone { AppVersion() }
         }
+        .onChange(of: phone.vpnConnected) { Task { await store.refresh() } }
         .onAppear { address = store.address }
         .confirmationDialog("Set up tailmux again?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Set up again", role: .destructive) {
@@ -51,11 +54,6 @@ struct SettingsView: View {
                  ? "Signs this iPhone out of every tailnet, removes the VPN and starts over."
                  : "Forgets the Mac and starts over.")
         }
-    }
-
-    private var version: some View {
-        ValueRow("Version", store.offline == nil ? (store.status?.version ?? "…") : "Not reachable")
-            .accessibilityIdentifier("daemon-state")
     }
 
     private var vpnPane: some View {
@@ -98,22 +96,31 @@ struct SettingsView: View {
     private var diagnosticsPane: some View {
         Pane("Diagnostics") {
             Card {
-                ValueRow("Connection", phone.where_)
-                Hairline()
-                if let tun = store.status?.tun {
-                    ValueRow("Interface", tun.interface)
-                    Hairline()
-                    ValueRow("Mapped addresses", tun.fakeRange, mono: true)
+                if !phone.vpnInstalled {
+                    ValueRow("Connection", phone.where_)
                     Hairline()
                 }
-                MemoryRow()
-                Hairline()
-                version
-                if let error = phone.inAppError ?? store.offline {
-                    Hairline()
+                // With the VPN off there is nothing to measure, and the
+                // switch above says that it's off.
+                if phone.vpnInstalled ? phone.vpnConnected : phone.inAppRunning {
+                    if let error = store.offline {
+                        Notice(text: error)
+                        Hairline()
+                    } else {
+                        if let tun = store.status?.tun {
+                            ValueRow("Interface", tun.interface)
+                            Hairline()
+                            ValueRow("Mapped addresses", tun.fakeRange, mono: true)
+                            Hairline()
+                        }
+                        MemoryRow()
+                        Hairline()
+                    }
+                }
+                if let error = phone.inAppError {
                     Notice(text: error)
+                    Hairline()
                 }
-                Hairline()
                 NavigationLink { LogView() } label: {
                     HStack {
                         Text("Log").font(.subheadline).foregroundStyle(Theme.fg)
@@ -153,7 +160,7 @@ struct SettingsView: View {
                 Hairline()
                 ValueRow("Mode", store.status.map { $0.tun == nil ? "Proxy" : "TUN on \($0.tun!.interface)" } ?? "…")
                 Hairline()
-                version
+                ValueRow("Version", store.offline == nil ? (store.status?.version ?? "…") : "Not reachable")
             }
         }
     }
@@ -161,6 +168,30 @@ struct SettingsView: View {
     private func save() {
         invalid = !store.setAddress(address)
         if !invalid { address = store.address }
+    }
+}
+
+/// The name and version at the end of Settings. tailmux is part of the app, so
+/// this is known also while it isn't running.
+private struct AppVersion: View {
+    private static let version: String = {
+        guard let v = TailmuxVersion() else { return "" }
+        defer { free(v) }
+        let s = String(cString: v)
+        return s.hasPrefix("v") ? String(s.dropFirst()) : s
+    }()
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Wordmark(size: 15)
+            Text("Version \(Self.version)").font(.caption).foregroundStyle(Theme.fg2)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, 8)
+        .contentShape(Rectangle())
+        .contextMenu { CopyButton(Self.version) }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("version")
     }
 }
 

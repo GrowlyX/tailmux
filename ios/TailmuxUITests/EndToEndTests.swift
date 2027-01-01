@@ -61,6 +61,7 @@ final class EndToEndTests: XCTestCase {
 
         app.tabBars.buttons["Settings"].tap()
         XCTAssertTrue(element("reset").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("version").label.contains("Version "), "the end of Settings names the version")
         sleep(pause * 2)
 
         // A tailnet's policies change on its page, and it reconnects.
