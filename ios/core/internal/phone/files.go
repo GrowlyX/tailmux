@@ -156,7 +156,10 @@ func jsonReply(v any) reply {
 func online(m *mux.Mux, fn func(name string, lc *local.Client)) {
 	for _, t := range m.Tailnets() {
 		s := t.Status()
-		if lc := t.LocalClient(); lc != nil && s.Enabled && s.State == "Running" {
+		if !s.Enabled || s.State != "Running" {
+			continue // LocalClient would wait for it to start or stop
+		}
+		if lc := t.LocalClient(); lc != nil {
 			fn(s.Name, lc)
 		}
 	}
@@ -269,11 +272,12 @@ func client(m *mux.Mux, tailnet string) (*local.Client, error) {
 	if t == nil {
 		return nil, fmt.Errorf("%s was removed", tailnet)
 	}
-	lc := t.LocalClient()
-	if lc == nil || !t.Enabled() {
-		return nil, fmt.Errorf("%s is off", tailnet)
+	if t.Enabled() { // or LocalClient would wait for it to stop
+		if lc := t.LocalClient(); lc != nil {
+			return lc, nil
+		}
 	}
-	return lc, nil
+	return nil, fmt.Errorf("%s is off", tailnet)
 }
 
 // start queues t and runs move when it's its turn. after runs at the end,

@@ -67,7 +67,7 @@ struct ReachView: View {
             LazyVStack(spacing: 0) {
                 ForEach(found, id: \.self) { p in
                     PeerRow(p: p, full: true) {
-                        host = p.alias
+                        host = store.address(of: p)
                         go()
                     }
                 }

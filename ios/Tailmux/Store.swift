@@ -42,7 +42,21 @@ enum PolicyKey: String {
 final class Store {
     var status: StatusResponse?
     var stats: [String: TailnetStats] = [:]
-    var peers: [PeerInfo] = []
+    var peers: [PeerInfo] = [] {
+        didSet {
+            var seen: Set<String> = []
+            sharedAliases = Set(peers.map(\.alias).filter { !seen.insert($0).inserted })
+        }
+    }
+    /// Aliases that more than one device has, like one shared from another
+    /// tailnet with the name of your own.
+    private var sharedAliases: Set<String> = []
+
+    /// What reaches this device and no other: its alias, or its MagicDNS
+    /// name when another device has the same alias.
+    func address(of p: PeerInfo) -> String {
+        sharedAliases.contains(p.alias) && !p.fqdn.isEmpty ? p.fqdn : p.alias
+    }
     var exitNodes: [ExitNodeInfo] = []
     var offline: String?
     var pending: Set<String> = []
@@ -309,16 +323,21 @@ final class Store {
     func fetch(_ raw: String) async -> FetchResult {
         var s = raw.trimmingCharacters(in: .whitespaces)
         if !s.contains("://") { s = "http://" + s }
-        guard let url = URL(string: s), let host = api.base.host else {
-            return FetchResult(url: raw, body: "", millis: 0, error: "Not a URL")
+        guard let url = URL(string: s), url.host?.isEmpty == false, ["http", "https"].contains(url.scheme?.lowercased()),
+              url.user == nil || mode == .mac, // the phone's tailmux refuses logins in a URL
+              let host = api.base.host else {
+            return FetchResult(url: raw, body: "", millis: 0, error: "Not an HTTP address")
         }
+        // tailmux answers 502 when it can't reach the device. Any other
+        // status, 404 too, is the device's own answer.
+        let unreachable = 502
         if mode == .phone {
             let start = Date()
             do {
                 let reply = try await PhoneTransport.exchange(["method": "POST", "path": "fetch", "host": url.absoluteString])
                 let body = String(decoding: reply.body, as: UTF8.self)
                 return FetchResult(url: s, status: reply.status, body: body, millis: Int(Date().timeIntervalSince(start) * 1000),
-                                   error: reply.status >= 400 ? body : nil)
+                                   error: reply.status == unreachable ? body : nil)
             } catch {
                 return FetchResult(url: s, body: "", millis: 0, error: error.localizedDescription)
             }
@@ -338,8 +357,7 @@ final class Store {
             let ms = Int(Date().timeIntervalSince(start) * 1000)
             let code = (resp as? HTTPURLResponse)?.statusCode
             let body = String(decoding: data.prefix(4096), as: UTF8.self)
-            // tailmux answers 502 with the dial error when no tailnet can reach it.
-            let err = (code ?? 200) >= 400 ? body.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+            let err = code == unreachable ? body.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             return FetchResult(url: url.absoluteString, status: code, body: body, millis: ms, error: err)
         } catch {
             return FetchResult(url: url.absoluteString, body: "", millis: Int(Date().timeIntervalSince(start) * 1000), error: error.localizedDescription)

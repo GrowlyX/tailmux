@@ -7,7 +7,7 @@ struct DevicesView: View {
     @State private var query = ""
     @State private var chosen: String?
     @State private var offlineShown: Set<String> = []
-    @State private var copied: String?
+    @State private var copied: PeerInfo?
     @State private var reaching: PeerInfo?
 
     private struct Group: Identifiable {
@@ -84,7 +84,7 @@ struct DevicesView: View {
             }
         }
         .refreshable { await store.refreshSlow() }
-        .navigationDestination(item: $reaching) { ReachView(initialHost: $0.alias, pushed: true) }
+        .navigationDestination(item: $reaching) { ReachView(initialHost: store.address(of: $0), pushed: true) }
         .sensoryFeedback(.success, trigger: copied) { $1 != nil }
         .task(id: copied) {
             guard copied != nil else { return }
@@ -143,18 +143,19 @@ struct DevicesView: View {
     }
 
     private func row(_ p: PeerInfo, _ exits: Set<String>) -> some View {
-        PeerRow(p: p, exit: exits.contains(p.id), copied: copied == p.alias) { copy(p.alias) }
+        PeerRow(p: p, exit: exits.contains(p.id), copied: copied == p) { copy(store.address(of: p), of: p) }
             .contextMenu {
                 Button("Reach", systemImage: "point.3.connected.trianglepath.dotted") { reaching = p }
-                ForEach([p.alias] + (p.ips ?? []) + [p.fqdn], id: \.self) { v in
-                    Button("Copy \(v)", systemImage: "doc.on.doc") { copy(v) }
+                let address = store.address(of: p)
+                ForEach([address] + (p.ips ?? []) + (address == p.fqdn ? [] : [p.fqdn]), id: \.self) { v in
+                    Button("Copy \(v)", systemImage: "doc.on.doc") { copy(v, of: p) }
                 }
             }
     }
 
-    private func copy(_ s: String) {
+    private func copy(_ s: String, of p: PeerInfo) {
         UIPasteboard.general.string = s
-        copied = s
+        copied = p
     }
 }
 
@@ -205,6 +206,7 @@ private struct DeviceTile: View {
 
 /// A device. Tapping it does what `action` says: copy its name, or pick it.
 struct PeerRow: View {
+    @Environment(Store.self) private var store
     var p: PeerInfo
     var exit = false
     var copied = false
@@ -213,11 +215,11 @@ struct PeerRow: View {
     var action: () -> Void
 
     var body: some View {
-        let ip = (p.ips ?? []).first
+        let ip = (p.ips ?? []).first, address = store.address(of: p)
         Button(action: action) {
             HStack(spacing: 10) {
                 OSIcon(os: p.os).foregroundStyle(p.online ? Theme.fg : Theme.fg2)
-                Text(full ? p.alias : p.name).font(.subheadline).foregroundStyle(p.online ? Theme.fg : Theme.fg2)
+                Text(full || address != p.alias ? address : p.name).font(.subheadline).foregroundStyle(p.online ? Theme.fg : Theme.fg2)
                 if exit { Image(systemName: "globe").font(.caption2).foregroundStyle(Theme.fg2) }
                 if let route = p.routes?.first {
                     let more = (p.routes?.count ?? 1) - 1
@@ -239,7 +241,7 @@ struct PeerRow: View {
             .row(minHeight: 40)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel([p.alias, p.os, p.online ? "online" : "offline", ip].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([address, p.os, p.online ? "online" : "offline", ip].compactMap { $0 }.joined(separator: ", "))
         .accessibilityIdentifier("peer-\(p.alias)")
     }
 }
