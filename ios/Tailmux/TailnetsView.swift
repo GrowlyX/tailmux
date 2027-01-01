@@ -7,49 +7,66 @@ struct TailnetsView: View {
 
     var body: some View {
         Group {
-            if store.status == nil && store.offline != nil {
-                OfflineView()
-            } else if store.status == nil {
-                ProgressView()
-            } else {
+            if store.status != nil || hasSwitch {
                 list
+            } else if store.offline != nil {
+                OfflineView()
+            } else {
+                ProgressView()
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle("Tailnets")
         .refreshable { await store.refresh(); await store.refreshSlow() }
     }
 
+    private var hasSwitch: Bool { store.mode == .phone && phone.vpnInstalled }
+
     private var list: some View {
         List {
-            Section {
-                BrandHeader()
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
-            }
-            if phone.vpnInstalled && store.mode == .phone && !phone.vpnConnected {
+            if hasSwitch {
                 Section {
-                    Button { phone.connectVPN() } label: {
-                        Label("The VPN is off. Other apps can't reach your tailnets.", systemImage: "lock.open.trianglebadge.exclamationmark")
+                    VPNToggle()
+                } footer: {
+                    if let e = phone.vpnError {
+                        Text(e).foregroundStyle(.red)
+                    } else if !phone.vpnOn {
+                        Text("Turn it on to reach your tailnets. This stops any other VPN.")
                     }
-                    .foregroundStyle(.orange)
                 }
-            }
-            if store.offline != nil {
+            } else {
                 Section {
-                    Label("Lost tailmux; retrying", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                    SummaryLine()
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 }
+                .listSectionSpacing(.compact)
             }
-            Section("Tailnets") {
-                ForEach(store.tailnets) { t in
-                    NavigationLink { TailnetDetailView(name: t.name) } label: { TailnetRow(t: t) }
+            if store.status != nil && (phone.vpnConnected || !hasSwitch) { live }
+        }
+    }
+
+    @ViewBuilder private var live: some View {
+        if store.offline != nil {
+            Section {
+                Label("Lost tailmux; retrying", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+        }
+        Section {
+            ForEach(store.tailnets) { t in
+                NavigationLink { TailnetDetailView(name: t.name) } label: { TailnetRow(t: t) }
+            }
+        }
+        Section("Exit node") {
+            NavigationLink { ExitNodesView() } label: { ExitRow() }
+        }
+        if !store.series(store.tailnets.first?.name ?? "").isEmpty {
+            Section("Throughput, last two minutes") {
+                if store.tailnets.contains(where: { $0.running && store.series($0.name).contains { $0 > 0 } }) {
+                    ThroughputChart().frame(height: 140)
+                } else {
+                    Text("No traffic").foregroundStyle(.secondary)
                 }
-            }
-            Section("Exit node") {
-                NavigationLink { ExitNodesView() } label: { ExitRow() }
-            }
-            if !store.series(store.tailnets.first?.name ?? "").isEmpty {
-                Section("Throughput, last two minutes") { ThroughputChart().frame(height: 140) }
             }
         }
     }
@@ -274,5 +291,6 @@ struct ThroughputChart: View {
         .chartForegroundStyleScale(domain: store.tailnets.map(\.name), range: store.tailnets.indices.map { tailnetColors[$0 % tailnetColors.count] })
         .chartYAxis { AxisMarks { v in AxisValueLabel { Text(formatRate(v.as(Double.self) ?? 0)) } } }
         .chartXAxis(.hidden)
+        .chartXScale(domain: -120 ... 0) // or a new tailnet's few seconds would fill the chart
     }
 }

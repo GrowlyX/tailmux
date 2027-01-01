@@ -45,11 +45,11 @@ struct RootView: View {
         TabView {
             NavigationStack { TailnetsView() }
                 .tabItem { Label("Tailnets", systemImage: "circle.grid.3x3.fill") }
-            NavigationStack { DevicesView().brandToolbar() }
+            NavigationStack { DevicesView() }
                 .tabItem { Label("Devices", systemImage: "laptopcomputer.and.iphone") }
-            NavigationStack { ReachView().brandToolbar() }
+            NavigationStack { ReachView() }
                 .tabItem { Label("Reach", systemImage: "point.3.connected.trianglepath.dotted") }
-            NavigationStack { SettingsView().brandToolbar() }
+            NavigationStack { SettingsView() }
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .alert("tailmux", isPresented: Binding(

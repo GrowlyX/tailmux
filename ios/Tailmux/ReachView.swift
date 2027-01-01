@@ -76,7 +76,6 @@ struct ReachView: View {
             }
         }
         .navigationTitle("Reach")
-        .navigationBarTitleDisplayMode(.inline)
     }
 
     private func go() {

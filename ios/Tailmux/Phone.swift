@@ -32,6 +32,8 @@ final class Phone {
     private var observer: NSObjectProtocol?
 
     var vpnConnected: Bool { vpnStatus == .connected }
+    /// On, or about to be.
+    var vpnOn: Bool { [.connected, .connecting, .reasserting].contains(vpnStatus) }
 
     /// Where the phone's tailmux runs right now.
     var where_: String {
