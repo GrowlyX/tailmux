@@ -87,6 +87,8 @@ for bundle in "$app" "$app"/PlugIns/*.appex; do
   esac
   archs=$(lipo -archs "$bundle/$(plist "$bundle" CFBundleExecutable)")
   [ "$archs" = arm64 ] || fail "$name is built for $archs"
+  # App Store Connect refuses a build that doesn't say why it uses these APIs.
+  [ -f "$bundle/PrivacyInfo.xcprivacy" ] || fail "$name has no privacy manifest"
   if [ "$mode" != check ]; then
     rights=$(codesign -d --entitlements - --xml "$bundle" 2>/dev/null)
     for right in packet-tunnel-provider "$group"; do
