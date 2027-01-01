@@ -2,6 +2,7 @@ import Foundation
 import NetworkExtension
 import Observation
 import TailmuxCore
+import UIKit
 
 /// Where the tailnets live.
 enum RunMode: String {
@@ -27,6 +28,14 @@ final class Phone {
     var vpnUnavailable = false
     var inAppRunning = false
     var inAppError: String?
+
+    /// The user wants nothing to go around the exit node. See setBlocking.
+    var killSwitch = UserDefaults.standard.bool(forKey: Phone.killSwitchKey) {
+        didSet { UserDefaults.standard.set(killSwitch, forKey: Phone.killSwitchKey) }
+    }
+    /// iOS sends everything into the VPN, or nowhere.
+    private(set) var blocking = false
+    static let killSwitchKey = "killSwitch"
 
     private var manager: NETunnelProviderManager?
     private var observer: NSObjectProtocol?
@@ -163,6 +172,39 @@ final class Phone {
         }
     }
 
+    /// The kill switch. Without it, traffic can leave directly while the VPN
+    /// connects, or after iOS ended it. iOS reads this when the VPN starts, so
+    /// a running one starts again.
+    func setBlocking(_ on: Bool) async {
+        for _ in 0..<150 where savingRules { try? await Task.sleep(for: .milliseconds(100)) }
+        guard let manager, !savingRules, let proto = manager.protocolConfiguration, proto.includeAllNetworks != on else { return }
+        savingRules = true
+        defer { savingRules = false }
+        // Leaving the app now must not leave this half done.
+        let time = UIApplication.shared.beginBackgroundTask()
+        defer { UIApplication.shared.endBackgroundTask(time) }
+        vpnError = nil
+        do {
+            proto.includeAllNetworks = on
+            proto.excludeLocalNetworks = true // printers, AirPlay
+            manager.protocolConfiguration = proto
+            try await manager.saveToPreferences()
+            try await manager.loadFromPreferences()
+        } catch {
+            vpnError = Self.describe(error)
+            await loadVPN()
+            killSwitch = blocking // what the switch shows is true
+            return
+        }
+        watch()
+        guard vpnOn else { return }
+        manager.connection.stopVPNTunnel()
+        for _ in 0..<50 where manager.connection.status != .disconnected { try? await Task.sleep(for: .milliseconds(200)) }
+        // On Demand may have started it already, and a widget may have turned it off.
+        guard manager.connection.status == .disconnected, !VPNSwitch.paused else { return }
+        do { try manager.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)]) } catch { vpnError = Self.describe(error) }
+    }
+
     func removeVPN() async {
         try? await manager?.removeFromPreferences()
         PhoneTransport.session = nil
@@ -177,6 +219,7 @@ final class Phone {
         rules.enabled = manager?.isOnDemandEnabled == true
         onDemand = rules.enabled && manager?.isEnabled == true
         vpnStatus = manager?.connection.status ?? .invalid
+        blocking = manager?.protocolConfiguration?.includeAllNetworks == true
         PhoneTransport.session = manager?.connection as? NETunnelProviderSession
         guard observer == nil else { return }
         observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
@@ -264,6 +307,7 @@ final class Phone {
         manager?.connection.stopVPNTunnel()
         await removeVPN()
         VPNSwitch.paused = false
+        killSwitch = false
         PhoneConfig.erase()
         LogUploads.allow(false)
     }

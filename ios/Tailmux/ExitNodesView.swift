@@ -40,6 +40,7 @@ extension ExitStatus {
 /// The path internet traffic takes, then the ways to change it.
 struct ExitNodesView: View {
     @Environment(Store.self) private var store
+    @Environment(Phone.self) private var phone
     @State private var query = ""
 
     private static let advertise = "tailscale set --advertise-exit-node"
@@ -49,6 +50,7 @@ struct ExitNodesView: View {
         let searching = !store.exitNodes.isEmpty && !query.trimmingCharacters(in: .whitespaces).isEmpty
         Page(title: "Exit node", pushed: true) {
             path
+            if store.mode == .phone && phone.vpnInstalled && !searching && (!store.exitNodes.isEmpty || phone.killSwitch) { killSwitch }
             if !store.exitNodes.isEmpty { SearchField(prompt: "Search devices and places", text: $query) }
             if !searching && (!store.exitNodes.isEmpty || store.exitNode != nil) || !catalog.own.isEmpty {
                 Pane {
@@ -107,6 +109,30 @@ struct ExitNodesView: View {
             if let exit = store.exitNode, !exit.active {
                 Notice(text: "Blocked: \(exit.error ?? "the exit node isn't available")")
             }
+        }
+    }
+
+    private var killSwitch: some View {
+        Pane {
+            Card {
+                Toggle(isOn: Binding(get: { phone.killSwitch }, set: { on in
+                    phone.killSwitch = on
+                    // Also while the VPN is off, when nobody says what the exit node is.
+                    if !on { Task { await phone.setBlocking(false) } }
+                })) {
+                    SettingLabel("Kill switch", "Blocks the internet while the VPN connects or if it fails. Turning it on or off reconnects the VPN.")
+                }
+                .toggleStyle(PillSwitchStyle())
+                .disabled(phone.savingRules)
+                .accessibilityIdentifier("kill-switch")
+                .row()
+                if phone.killSwitch {
+                    Hairline()
+                    Notice(text: "Turn it or the VPN off before you update Tailmux. Otherwise this iPhone can stay offline until you restart it.")
+                }
+            }
+            Text("Only while an exit node is on. Your local network still works, and turning the VPN off ends it.")
+                .font(.caption).foregroundStyle(Theme.fg2).padding(.horizontal, 9).padding(.bottom, 4)
         }
     }
 

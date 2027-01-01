@@ -55,6 +55,16 @@ the routes and DNS domains it wants, and the extension applies them with
 
 Everything else stays on the normal network, unless an exit node is picked.
 
+With an exit node, tailmux sends nothing around it: if the node goes away,
+requests fail. That holds only while the tunnel runs. The **Kill switch** on the
+exit node page closes the rest, by setting `includeAllNetworks` on the VPN. iOS
+then blocks the internet while the VPN connects and after the tunnel crashed,
+until you turn the VPN off. The local network stays reachable. The app sets it
+only while an exit node is on, since without one everything would be blocked, and
+each change reconnects the VPN. Turn it or the VPN off before you update the app.
+iOS can otherwise stay without any network until you restart the phone, a bug
+that [Mullvad describes](https://mullvad.net/en/blog/force-all-app-traffic-into-the-tunnel).
+
 The app sends private messages to its packet tunnel. If you skip VPN
 installation, it calls the same Go code in process. Neither mode opens
 a management or proxy listener. Reach limits previews to 4 KiB and dials

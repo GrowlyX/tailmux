@@ -45,6 +45,14 @@ struct TailmuxApp: App {
 
 struct RootView: View {
     @Environment(Store.self) private var store
+    @Environment(Phone.self) private var phone
+
+    /// Whether the kill switch should block now. Nil while tailmux doesn't
+    /// say if an exit node is on. Without one, it would cut off the internet.
+    private var shouldBlock: Bool? {
+        guard store.mode == .phone, store.offline == nil, store.status != nil else { return nil }
+        return phone.killSwitch && store.exitNode != nil
+    }
 
     var body: some View {
         TabView {
@@ -59,6 +67,16 @@ struct RootView: View {
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .tint(Theme.fg)
+        // Also for an exit node that went away with its tailnet. Each state is
+        // tried once, not again and again when iOS refuses.
+        .onChange(of: [shouldBlock, phone.blocking], initial: true) {
+            if let on = shouldBlock, on != phone.blocking { Task { await phone.setBlocking(on) } }
+        }
+        .onAppear {
+            store.exitNodeChanged = { [phone] on in
+                if store.mode == .phone { await phone.setBlocking(phone.killSwitch && on) }
+            }
+        }
         .alert("tailmux", isPresented: Binding(
             get: { store.actionError != nil },
             set: { if !$0 { store.actionError = nil } }

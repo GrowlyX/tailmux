@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// What GET /resolve answers: which tailnet a destination goes to, and why.
 struct ResolveResponse: Decodable {
@@ -235,10 +236,19 @@ final class Store {
         }
     }
 
+    /// Follows a change of the exit node, for the kill switch.
+    var exitNodeChanged: ((Bool) async -> Void)?
+
     func setExitNode(_ node: ExitNodeInfo?) {
         for i in exitNodes.indices { exitNodes[i].selected = exitNodes[i].key == node?.key }
         Task {
-            do { try await api.setExitNode(tailnet: node?.tailnet, node: node?.spec) } catch { actionError = error.localizedDescription }
+            // The kill switch has to follow also when you leave the app right away.
+            let time = UIApplication.shared.beginBackgroundTask()
+            defer { UIApplication.shared.endBackgroundTask(time) }
+            do {
+                try await api.setExitNode(tailnet: node?.tailnet, node: node?.spec)
+                await exitNodeChanged?(node != nil)
+            } catch { actionError = error.localizedDescription }
             await refresh()
             await refreshSlow()
         }
