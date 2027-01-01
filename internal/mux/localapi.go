@@ -48,8 +48,4 @@ func (m *Mux) serveLocalAPI(w http.ResponseWriter, r *http.Request) {
 
 // LocalClient talks to the tailnet's own node. It is nil until the node
 // has started.
-func (t *Tailnet) LocalClient() *local.Client {
-	t.startMu.Lock()
-	defer t.startMu.Unlock()
-	return t.lc
-}
+func (t *Tailnet) LocalClient() *local.Client { return t.client() }
