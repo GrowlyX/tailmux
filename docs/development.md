@@ -21,7 +21,7 @@ To point the real binary, the menu bar app or `tailmux setup` at it:
 TAILMUX_LAB=/tmp/lab.json go test ./internal/mux -run TestLab -timeout 0 &
 go run ./cmd/tailmux up -config /tmp/lab.json
 curl --socks5-hostname 127.0.0.1:21055 'http://web.bravo/?bytes=5000000' >/dev/null
-TAILMUX_API=http://127.0.0.1:21056 macos/build/TailmuxBar.app/Contents/MacOS/TailmuxBar
+TAILMUX_API=http://127.0.0.1:21056 macos/build/tailmux.app/Contents/MacOS/TailmuxBar
 ```
 
 ## What CI checks
@@ -33,6 +33,8 @@ TAILMUX_API=http://127.0.0.1:21056 macos/build/TailmuxBar.app/Contents/MacOS/Tai
   `http.Get("http://web.bravo/")`.
 - **menubar**: builds the app and renders its panel against a live daemon.
   The PNGs are uploaded as artifacts.
+- **service**: runs `tailmux service install` on each OS and checks TUN mode.
+  On macOS it installs the app from a DMG first.
 - **ios**: builds the Go core for iPhone and the simulator, then the app,
   its packet tunnel and the UI tests, all unsigned.
 - **homebrew**: installs the formula from a tarball of the commit, then runs
@@ -47,11 +49,61 @@ Push a `v*` tag. The release workflow then:
 
 1. runs the tests;
 2. publishes binaries and the `tailmux-cli` Linux packages with GoReleaser;
-3. attaches the menu bar app as a zip, and the desktop app (`.deb`, `.rpm`,
-   AppImage, Windows installers);
+3. attaches the macOS app as a signed and notarized DMG with its update feed
+   (`appcast.xml`), and the desktop app (`.deb`, `.rpm`, AppImage, Windows
+   installers);
 4. pushes the formula to [GrowlyX/homebrew-tap](https://github.com/GrowlyX/homebrew-tap)
    using the `TAP_DEPLOY_KEY` deploy key;
 5. installs from the tap on a clean macOS runner.
+
+Renovate updates the `tailmux-app` cask in the tap after the DMG is attached.
+
+### Signing the macOS app
+
+The `macos-app` job needs these in **Settings > Secrets and variables >
+Actions**. It fails without them; the other jobs don't use them.
+
+| Name | Kind | Value |
+| --- | --- | --- |
+| `APPLE_CERTIFICATE` | secret | Developer ID Application certificate and private key, as a base64 `.p12` |
+| `APPLE_CERTIFICATE_PASSWORD` | secret | password of that `.p12` |
+| `APPLE_API_KEY` | secret | contents of the App Store Connect `.p8` key |
+| `APPLE_API_KEY_ID` | secret | its key ID |
+| `APPLE_API_ISSUER_ID` | secret | the issuer ID above the list of keys |
+| `SPARKLE_PRIVATE_KEY` | secret | signs updates |
+| `SPARKLE_PUBLIC_KEY` | variable | goes into the app, which verifies updates with it |
+
+**Certificate.** Only the Account Holder of the Apple Developer team can make it.
+
+1. In Keychain Access, choose **Certificate Assistant > Request a Certificate
+   From a Certificate Authority**. Save the request to disk.
+2. On [Certificates](https://developer.apple.com/account/resources/certificates/add),
+   choose **Developer ID Application** and the **G2 Sub-CA**. Upload the request.
+3. Download the certificate and open it, so it joins its private key in the
+   login keychain.
+4. In **My Certificates**, export it as a `.p12` with a password.
+5. Run `base64 -i certificate.p12 | pbcopy` and paste the result into `APPLE_CERTIFICATE`.
+
+**Notarization key.**
+
+1. In App Store Connect, open [Users and Access > Integrations](https://appstoreconnect.apple.com/access/integrations/api).
+2. Make a **Team Key** with the **Developer** role. The job doesn't accept individual keys.
+3. Download the `.p8`. Apple lets you do that once.
+
+**Update key.** Never replace it: installed apps accept only updates signed with it.
+
+```sh
+swift package --package-path macos/TailmuxBar resolve
+bin=macos/TailmuxBar/.build/artifacts/sparkle/Sparkle/bin
+"$bin/generate_keys"                    # prints the public key, SPARKLE_PUBLIC_KEY
+"$bin/generate_keys" -x sparkle.key     # exports the private key, SPARKLE_PRIVATE_KEY
+```
+
+Keep a backup of `sparkle.key` in a password manager, then delete the
+exported files.
+
+If the job fails because a value is wrong, correct it and choose **Re-run
+failed jobs**. The job replaces its own files on the release.
 
 ## Website and screenshots
 

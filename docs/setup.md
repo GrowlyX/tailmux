@@ -63,7 +63,12 @@ signing device, and use what it prints as that tailnet's `auth_key`.
 
 ## The config file
 
-`tailmux setup` writes this for you. It's plain JSON if you'd rather edit it by hand:
+`tailmux setup` writes this for you, in `~/.config/tailmux/config.json` or the
+path from Homebrew's formula. `tailmux service install` copies it once. From
+then on setup edits the service's config, which on Linux and Windows needs
+`sudo` or an Administrator terminal.
+
+It's plain JSON if you'd rather edit it by hand:
 
 ```json
 {
@@ -87,6 +92,7 @@ signing device, and use what it prints as that tailnet's `auth_key`.
 | `tailnets[].state` | set when added | Folder in `state_dir` holding the login. Keeps the login through a rename; don't copy it between tailnets |
 | `tailnets[].serve` | none | Services on this machine to share with the tailnet ([below](#sharing-services-from-this-machine)) |
 | `tailnets[].peer_only` | `false` | Ignore advertised subnets, split DNS and global nameservers. Install only the MagicDNS suffix for this tailnet in the OS. |
+| `tailnets[].no_dns_override` | `false` | Ignore this tailnet's "Override local DNS", so names no tailnet claims keep using your own DNS. MagicDNS, split DNS and subnets still work |
 | `tailnets[].shields_up` | `false` | Block every incoming connection from this tailnet, whatever its ACLs say ([below](#incoming-connections)) |
 | `hostname` | `tailmux-<host>` | Device name in every tailnet |
 | `pins` | none | CIDR or domain → tailnet, for contested routes |

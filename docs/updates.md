@@ -4,10 +4,15 @@ tailmux keeps itself current. Every six hours (and 30 seconds after
 starting) the daemon checks the latest GitHub release. If there's a newer
 one, it installs it the same way you installed tailmux:
 
-- **Homebrew**: `brew upgrade growlyx/tap/tailmux` (which refreshes the tap
-  first), run as the user who owns Homebrew even when the daemon runs as
-  root. That also upgrades the [menu bar app](menubar.md), which relaunches
-  itself.
+- **macOS app** (the cask or the `.dmg`): the [app](menubar.md) checks, not
+  the daemon. [Sparkle](https://sparkle-project.org) verifies the download and
+  replaces the whole app, with the daemon and CLI inside. The service runs
+  from its own copy, which only root can change. It takes over the app's new
+  daemon if that is signed like the one it runs. A build you signed yourself
+  needs `sudo tailmux service install` again.
+- **Homebrew formula**: `brew upgrade growlyx/tap/tailmux` (which refreshes the
+  tap first), run as the user who owns Homebrew even when the daemon runs as
+  root.
 - **Binary** (a release download or `go install`): downloads the archive for
   this OS and CPU, checks it against the release's `checksums.txt`, and swaps
   the executable in place.
@@ -38,6 +43,9 @@ tailmux status          # shows "update: ... is available" when there is one
 The menu bar shows a banner with an **Update** button when a release is out.
 
 ## Turning it off
+
+In the macOS app, turn off **Install updates automatically** in its settings.
+For other installs, use the daemon's config:
 
 In `tailmux setup`, press `o` and turn off "Install updates automatically".
 Or set it in the config:

@@ -1,7 +1,9 @@
 # TUN mode: every app, no proxy settings
 
 Turn it on with `t` in `tailmux setup`, or set `"tun": {"enabled": true}`.
-Then run as root: `sudo brew services start tailmux`.
+Then run as root: click **Start tailmux** in the macOS app, or run
+`sudo tailmux service install` (`sudo brew services start tailmux` for the
+Homebrew formula).
 
 tailmux then:
 

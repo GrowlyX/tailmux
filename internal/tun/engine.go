@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"sync"
 	"syscall"
@@ -50,7 +51,12 @@ type Engine struct {
 	// upstreams, if set, lists the nameservers for names no tailnet
 	// claims, when the OS sends every lookup here (/etc/resolv.conf).
 	upstreams func() []netip.AddrPort
-	mtu       int
+	// noIPv6, if set, reports whether IPv6 to names outside the tailnets
+	// would leave directly (an exit node the OS can't route IPv6 to).
+	// Their IPv6 addresses are then left out of answers, so apps use
+	// IPv4, which goes through the exit node.
+	noIPv6 func() bool
+	mtu    int
 
 	s  *stack.Stack
 	ep *channel.Endpoint
@@ -527,9 +533,13 @@ func (e *Engine) answerDNS(query []byte, network string) []byte {
 				// NXDOMAIN
 			case tgt.Tailnet == "":
 				// Split DNS pointed outside the tailnet: hand back the real
-				// addresses so the OS connects directly.
+				// addresses so the OS connects directly (through the exit
+				// node, if there is one).
 				rh.RCode = dnsmessage.RCodeSuccess
 				answers = tgt.IPs
+				if e.noIPv6 != nil && e.noIPv6() {
+					answers = slices.DeleteFunc(slices.Clone(answers), netip.Addr.Is6)
+				}
 			default:
 				rh.RCode = dnsmessage.RCodeSuccess
 				answers, ttl = e.addrsFor(name, tgt.Tailnet, tgt.IPs)
@@ -543,7 +553,10 @@ func (e *Engine) answerDNS(query []byte, network string) []byte {
 		rh.RCode = dnsmessage.RCodeSuccess
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		if q.Type == dnsmessage.TypeA || q.Type == dnsmessage.TypeAAAA {
+		noV6 := e.noIPv6 != nil && e.noIPv6()
+		if noV6 && hidesIPv6(q.Type) && (q.Type != dnsmessage.TypeAAAA || !e.asksLocalDNS(name)) {
+			// An empty answer, not NXDOMAIN: the name's A records stand.
+		} else if q.Type == dnsmessage.TypeA || q.Type == dnsmessage.TypeAAAA {
 			tgt, err := e.m.Resolve(ctx, name)
 			switch {
 			case err != nil && mux.IsNotFound(err):
@@ -552,6 +565,11 @@ func (e *Engine) answerDNS(query []byte, network string) []byte {
 				rh.RCode = dnsmessage.RCodeServerFailure
 			default:
 				answers = tgt.IPs
+				if noV6 && q.Type == dnsmessage.TypeAAAA {
+					// A name of the local network keeps the addresses there,
+					// which don't leave it.
+					answers = slices.DeleteFunc(slices.Clone(answers), func(ip netip.Addr) bool { return ip.Is6() && !onLink(ip) })
+				}
 			}
 		} else if resp, err := e.queryUnclaimed(ctx, query, network, q); err == nil {
 			if network == "tcp" || len(resp) <= maxUDPDNS {
@@ -624,6 +642,40 @@ func (e *Engine) addrsFor(name, tailnet string, ips []netip.Addr) ([]netip.Addr,
 		}
 	}
 	return []netip.Addr{e.fake.For(name)}, 60
+}
+
+// asksLocalDNS reports whether name is one of the local network's and its
+// nameservers are known. Without them (on Windows) the OS would send the
+// lookup back here.
+func (e *Engine) asksLocalDNS(name string) bool {
+	if !mux.IsLocalName(name) {
+		return false
+	}
+	servers, _ := e.m.LocalDNS()
+	return len(servers) > 0
+}
+
+// onLink reports whether ip is on a network this machine is directly
+// connected to, or can't be on the internet at all.
+func onLink(ip netip.Addr) bool {
+	if ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLoopback() {
+		return true
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(addrs, func(a net.Addr) bool {
+		n, ok := a.(*net.IPNet)
+		return ok && n.Contains(ip.AsSlice())
+	})
+}
+
+// hidesIPv6 reports whether answers of type t can carry IPv6 addresses
+// for apps to connect to: AAAA, and the ipv6hint of SVCB and HTTPS
+// records (types 64 and 65, which dnsmessage has no names for).
+func hidesIPv6(t dnsmessage.Type) bool {
+	return t == dnsmessage.TypeAAAA || t == 64 || t == 65
 }
 
 func pipe(a, b net.Conn) {

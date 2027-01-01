@@ -9,7 +9,10 @@ struct TailmuxBarApp: App {
             PanelView(store: store)
         } label: {
             Image(nsImage: DotsIcon.image(lit: store.runningCount, reachable: store.offline == nil))
-                .onAppear { store.start() }
+                .onAppear {
+                    store.start()
+                    Updater.shared.start()
+                }
         }
         .menuBarExtraStyle(.window)
     }

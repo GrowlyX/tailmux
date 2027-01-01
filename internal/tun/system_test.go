@@ -319,9 +319,14 @@ func TestSystem(t *testing.T) {
 				}
 			}
 		}
-		if _, err := net.InterfaceByName(sys.Interface()); err == nil {
-			t.Errorf("interface %s still exists", sys.Interface())
-		}
+		// macOS can still list a utun for a moment after its last
+		// descriptor closes. A leaked device never goes away.
+		lab.Eventually(t, "interface removal", 10*time.Second, func() error {
+			if !interfaceGone(sys.Interface()) {
+				return fmt.Errorf("interface %s still exists", sys.Interface())
+			}
+			return nil
+		})
 	})
 }
 

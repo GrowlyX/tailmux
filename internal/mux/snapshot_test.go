@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"reflect"
 	"testing"
+	"time"
 )
 
 // A change to any field of a snapshot or of a device in it is a change:
@@ -32,6 +33,12 @@ func TestSnapEqual(t *testing.T) {
 			f, name := v.Field(i), path+v.Type().Field(i).Name
 			old := reflect.New(f.Type()).Elem()
 			old.Set(f)
+			if f.Type() == reflect.TypeFor[time.Time]() {
+				f.Set(reflect.ValueOf(time.Unix(1, 0)))
+				check(name)
+				f.Set(old)
+				continue
+			}
 			switch f.Kind() {
 			case reflect.Bool:
 				f.SetBool(!f.Bool())
