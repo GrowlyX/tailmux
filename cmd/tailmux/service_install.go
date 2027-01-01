@@ -58,7 +58,6 @@ func copyLogins(c *mux.Config, home, stateDir string) error {
 	if err := os.MkdirAll(stateDir, 0o700); err != nil {
 		return err
 	}
-	var copied []string
 	for _, t := range c.Tailnets {
 		if !filepath.IsLocal(t.State) {
 			return fmt.Errorf("tailnet %q: state %q must be a single directory name", t.Name, t.State)
@@ -77,17 +76,20 @@ func copyLogins(c *mux.Config, home, stateDir string) error {
 		if err := os.CopyFS(tmp, os.DirFS(src)); err != nil {
 			return err
 		}
+		// Before the login counts as copied: a retry skips those.
+		if err := copyDisabled(t.State, from, stateDir); err != nil {
+			return err
+		}
 		if err := os.Rename(tmp, dst); err != nil {
 			return err
 		}
-		copied = append(copied, t.State)
 	}
-	return copyDisabled(copied, from, stateDir)
+	return nil
 }
 
-// copyDisabled keeps the tailnets with these state directories turned off if
-// they were in from. The service's own choices for other tailnets stay.
-func copyDisabled(states []string, from, to string) error {
+// copyDisabled keeps the tailnet with this state directory turned off if it
+// was in from. The service's own choices for other tailnets stay.
+func copyDisabled(state, from, to string) error {
 	read := func(dir string) (off []string, err error) {
 		b, err := os.ReadFile(filepath.Join(dir, "disabled.json"))
 		if os.IsNotExist(err) {
@@ -107,16 +109,10 @@ func copyDisabled(states []string, from, to string) error {
 	if err != nil {
 		return err
 	}
-	n := len(off)
-	for _, state := range states {
-		if slices.Contains(before, state) && !slices.Contains(off, state) {
-			off = append(off, state)
-		}
-	}
-	if len(off) == n {
+	if !slices.Contains(before, state) || slices.Contains(off, state) {
 		return nil
 	}
-	b, err := json.Marshal(off)
+	b, err := json.Marshal(append(off, state))
 	if err != nil {
 		return err
 	}
