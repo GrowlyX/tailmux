@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -304,6 +305,25 @@ func TestEngine(t *testing.T) {
 		if rc != dnsmessage.RCodeSuccess || ip != netip.MustParseAddr("127.0.0.1") {
 			t.Fatalf("got %v %v, want the real 127.0.0.1 (not a fake IP)", ip, rc)
 		}
+	})
+
+	t.Run("off-net split DNS keeps local IPv6 where the exit node can't carry it", func(t *testing.T) {
+		noV6 := false
+		e := &Engine{m: m, fake: fake, noIPv6: func() bool { return noV6 }}
+		check := func(want []netip.Addr) {
+			t.Helper()
+			var got []netip.Addr
+			for _, a := range answersOf(t, e, "nas.corp.internal.", dnsmessage.TypeAAAA) {
+				got = append(got, netip.AddrFrom16(a.Body.(*dnsmessage.AAAAResource).AAAA))
+			}
+			slices.SortFunc(got, netip.Addr.Compare)
+			if !slices.Equal(got, want) {
+				t.Errorf("IPv6 left out %v: got %v, want %v", noV6, got, want)
+			}
+		}
+		check(lab.NASIPv6)
+		noV6 = true
+		check(lab.NASIPv6[1:])
 	})
 
 	t.Run("UDP through the tunnel", func(t *testing.T) {

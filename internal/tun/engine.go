@@ -536,7 +536,7 @@ func (e *Engine) answerDNS(query []byte, network string) []byte {
 				rh.RCode = dnsmessage.RCodeSuccess
 				answers = tgt.IPs
 				if e.noIPv6 != nil && e.noIPv6() {
-					answers = slices.DeleteFunc(slices.Clone(answers), netip.Addr.Is6)
+					answers = withoutLeaks(answers)
 				}
 			default:
 				rh.RCode = dnsmessage.RCodeSuccess
@@ -564,9 +564,7 @@ func (e *Engine) answerDNS(query []byte, network string) []byte {
 			default:
 				answers = tgt.IPs
 				if noV6 && q.Type == dnsmessage.TypeAAAA {
-					// A name of the local network keeps the addresses there,
-					// which don't leave it.
-					answers = slices.DeleteFunc(slices.Clone(answers), func(ip netip.Addr) bool { return ip.Is6() && !onLink(ip) })
+					answers = withoutLeaks(answers)
 				}
 			}
 		} else if resp, err := e.queryUnclaimed(ctx, query, network, q); err == nil {
@@ -651,6 +649,12 @@ func (e *Engine) asksLocalDNS(name string) bool {
 	}
 	servers, _ := e.m.LocalDNS()
 	return len(servers) > 0
+}
+
+// withoutLeaks leaves out the IPv6 addresses that would bypass the exit
+// node. Those of the local network stay on it either way.
+func withoutLeaks(ips []netip.Addr) []netip.Addr {
+	return slices.DeleteFunc(slices.Clone(ips), func(ip netip.Addr) bool { return ip.Is6() && !onLink(ip) })
 }
 
 // onLink reports whether ip is on a network this machine is directly
