@@ -118,6 +118,8 @@ The simulator builds without a team, but it can't run the VPN.
 The app shares `macos/TailmuxBar/Sources/TailmuxBar/API.swift` with the menu
 bar app. `scripts/render-icon.swift` draws the app icon.
 
+What Apple's reviewers need is in [App Review](app-review.md).
+
 ## End-to-end tests
 
 `ios/scripts/e2e.sh` runs the UI tests on a simulator against the
