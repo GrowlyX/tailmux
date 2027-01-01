@@ -32,6 +32,8 @@ struct SettingsView: View {
                         Text(error).foregroundStyle(.secondary)
                     }
                     Button("Refresh status") { Task { await store.refresh() } }
+                    NavigationLink("Log") { LogView() }
+                        .accessibilityIdentifier("log")
                 }
             } else {
                 macSection

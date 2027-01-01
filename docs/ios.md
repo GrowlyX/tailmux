@@ -66,6 +66,18 @@ while tailmux's is on. iOS also stops a VPN extension that uses more than about
 50 MB. tailmux caps its Go heap at 36 MB. In the simulator, two lab tailnets
 added about 8 MB to the app's footprint, but large tailnets will use more.
 
+## Diagnostics log
+
+**Settings > Diagnostics > Log** shows what tailmux and the VPN did: starts
+and stops with the reason iOS gave, network changes, failed settings,
+connections and errors. It is still there after iOS ended the VPN, and you
+can share it as a text file or clear it.
+
+The log is two files of at most 256 KB in the app group, and leaves the
+phone only when you share it. The core takes out login links, auth keys
+and credentials before it writes a line. What remains names tailnets,
+devices and the addresses you connected to, so read it before sharing.
+
 ## Reaching a Mac
 
 The simulator can reach the development daemon at `127.0.0.1:1056`.

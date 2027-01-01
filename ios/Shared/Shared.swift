@@ -21,7 +21,7 @@ enum Shared {
 
     static var configURL: URL { container.appendingPathComponent("config.json") }
     static var stateDir: URL { container.appendingPathComponent("state", isDirectory: true) }
-    static var logURL: URL { stateDir.appendingPathComponent("tailmux.log") }
+    static var logURL: URL { stateDir.appendingPathComponent("diagnostics.log") }
 }
 
 /// The phone's tailmux config file. The daemon rewrites it as tailnets
@@ -67,7 +67,8 @@ enum PhoneConfig {
     static func migrate() throws {
         var config = read()
         guard var nets = config["tailnets"] as? [[String: Any]] else { throw CocoaError(.fileReadCorruptFile) }
-        try? FileManager.default.removeItem(at: Shared.logURL)
+        // Early builds logged login links here.
+        try? FileManager.default.removeItem(at: Shared.stateDir.appendingPathComponent("tailmux.log"))
         var changed = false
         for i in nets.indices {
             guard let key = nets[i]["auth_key"] as? String, !key.isEmpty, !key.hasPrefix("keychain:") else { continue }
