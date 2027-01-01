@@ -6,10 +6,6 @@ import TailmuxCore
 /// tunnel carries what they claim. Everything else stays on the normal
 /// network unless an exit node is picked.
 final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
-    /// Packet tunnels are killed above about 50 MB; leave room for the
-    /// Go runtime and the system's own allocations.
-    private static let goMemoryLimit: Int64 = 36 << 20
-
     // All mutable state below belongs to applyQueue.
     private var rules = DemandRules()
     private var monitor: NWPathMonitor?
@@ -95,7 +91,6 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             applyQueue.sync { clear() }
             throw tunnelError("Could not select tailnets for this network.")
         }
-        TailmuxSetMemoryLimit(Self.goMemoryLimit)
         let me = Unmanaged.passUnretained(self).toOpaque()
         let err = Shared.configURL.path.withCString { path in
             TailmuxStart(UnsafeMutablePointer(mutating: path), fd, { json, ctx in

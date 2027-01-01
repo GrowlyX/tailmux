@@ -61,8 +61,8 @@ enum PhoneConfig {
         (read()["tailnets"] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String }
     }
 
-    /// Writes a config with one tailnet. tailmux needs at least one to start;
-    /// the rest are added through its API.
+    /// Writes a config with the first tailnet. The rest are added through
+    /// tailmux's API, which also works after every tailnet was removed.
     static func create(tailnet: TailnetDraft, hostname: String) throws {
         let t = try tailnet.record()
         let cfg: [String: Any] = [

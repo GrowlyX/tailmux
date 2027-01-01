@@ -34,9 +34,6 @@ void TailmuxLog(char *message);
 /// The packet tunnel's utun descriptor in this process, or -1.
 int TailmuxFindTunnelFD(void);
 
-/// Caps the Go heap, in bytes.
-void TailmuxSetMemoryLimit(long long bytes);
-
 #ifdef __cplusplus
 }
 #endif

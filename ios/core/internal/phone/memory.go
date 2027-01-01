@@ -49,12 +49,14 @@ type MemoryRecorder struct {
 	last Memory
 }
 
-// Worth reports whether m says something new: use moved by 2 MB, there is a
-// new peak, or five minutes passed.
+// Worth reports whether m says something new: there is a new peak, use moved
+// by 2 MB, at most once a minute since it goes up and down with each garbage
+// collection, or five minutes passed.
 func (r *MemoryRecorder) Worth(now time.Time, m Memory) bool {
 	const step = 2 << 20
 	moved := m.Used >= r.last.Used+step || r.last.Used >= m.Used+step
-	if !r.at.IsZero() && !moved && m.Peak <= r.last.Peak && now.Sub(r.at) < 5*time.Minute {
+	since := now.Sub(r.at)
+	if !r.at.IsZero() && m.Peak <= r.last.Peak && since < 5*time.Minute && (!moved || since < time.Minute) {
 		return false
 	}
 	r.at, r.last = now, m
