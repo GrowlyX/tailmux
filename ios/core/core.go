@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
@@ -39,6 +40,7 @@ type instance struct {
 	cancel context.CancelFunc
 	m      *mux.Mux
 	sys    *tun.System
+	files  *phone.Files
 
 	ctx      context.Context
 	requests sync.WaitGroup
@@ -155,6 +157,9 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 	m := mux.New(cfg, mux.Options{ResolveAuthKey: lookupKey, Room: &phone.MemoryRoom{Free: debug.FreeOSMemory}})
 	m.ConfigPath = path
 	inst.m = m
+	if inst.files, err = phone.NewFiles(filepath.Dir(path)); err != nil {
+		return nil, fmt.Errorf("file transfers: %w", err)
+	}
 	if fd >= 0 && nextPolicy != nil {
 		if err := m.ConfigureDemand(*nextPolicy); err != nil {
 			return nil, err
@@ -205,6 +210,9 @@ func (i *instance) stop() {
 		i.cancel()
 	}
 	i.workers.Wait()
+	if i.files != nil {
+		i.files.Close()
+	}
 	if i.sys != nil {
 		i.sys.Close()
 	}

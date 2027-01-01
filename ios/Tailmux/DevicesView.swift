@@ -47,6 +47,13 @@ struct DevicesView: View {
                 Text("\(store.peers.filter(\.online).count) of \(store.peers.count) online")
                     .font(.caption).foregroundStyle(Theme.fg2)
             }
+            if store.mode == .phone {
+                NavigationLink { FilesView() } label: {
+                    Label(store.waitingFiles > 0 ? "Files \(store.waitingFiles)" : "Files", systemImage: "tray.full")
+                }
+                .buttonStyle(PillButtonStyle(prominent: store.waitingFiles > 0))
+                .accessibilityIdentifier("files")
+            }
         } content: {
             if store.status == nil && store.offline != nil {
                 OfflineView()

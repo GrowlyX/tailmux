@@ -44,10 +44,14 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UISupportedInterfaceOrientations~ipad:
           [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        # Received files show up in the Files app.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         NSLocalNetworkUsageDescription: tailmux connects to the tailmux daemon on your network.
-        # Allow the simulator lab to contact a local daemon.
+        # Tailnet devices and a Mac's daemon are plain HTTP, over Tailscale's
+        # encryption. Reach opens their names, which iOS doesn't count as local.
         NSAppTransportSecurity:
-          NSAllowsLocalNetworking: true
+          NSAllowsArbitraryLoads: true
     entitlements:
       path: Tailmux/Tailmux.entitlements
       properties:

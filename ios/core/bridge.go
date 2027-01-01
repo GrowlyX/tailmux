@@ -12,8 +12,6 @@ import (
 	"encoding/json"
 	"strings"
 	"unsafe"
-
-	"github.com/GrowlyX/tailmux/ios/core/internal/phone"
 )
 
 func lookupKey(ref string) string {
@@ -42,6 +40,6 @@ func TailmuxRequest(message *C.char) *C.char {
 	i.requests.Add(1)
 	mu.Unlock()
 	defer i.requests.Done()
-	b, _ := json.Marshal(phone.Dispatch(i.ctx, i.m, []byte(C.GoString(message))))
+	b, _ := json.Marshal(i.files.Dispatch(i.ctx, i.m, []byte(C.GoString(message))))
 	return C.CString(string(b))
 }
