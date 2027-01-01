@@ -35,6 +35,8 @@ func TestLab(t *testing.T) {
 	defer stop()
 	alpha, bravo, charlie, webIPs := lab.Start(t, ctx)
 
+	alpha.ShareFiles(t, ctx, "iphone")
+
 	if n, _ := strconv.Atoi(os.Getenv("TAILMUX_LAB_PEERS")); n > 0 {
 		for _, f := range []*lab.Tailnet{alpha, bravo, charlie} {
 			f.AddIdlePeers(n)

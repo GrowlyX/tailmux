@@ -15,6 +15,7 @@ The app has four tabs:
   tailnet's page has its IPs, subnet routes, Tailnet Lock state with the
   signing command, and sign-in and sign-out.
 - **Devices**: every device in every tailnet, searchable by name or IP.
+  **Files**, at the top, sends and receives files with [Taildrop](#files).
 - **Reach**: type `web.home` or `10.0.0.5:8080`. The app shows which tailnet
   tailmux picks and why, then fetches the address through tailmux.
 - **Settings**: the VPN, adding and removing tailnets, and starting over.
@@ -88,6 +89,20 @@ another one if needed, when an On Demand rule picks it again and it fits, or whe
 you restart the VPN. Changing a policy restarts a running tailnet, so that can
 pause another one too. A paused tailnet stays paused. Turning a tailnet off
 shuts it down completely, and its memory comes free within a few seconds.
+
+## Files
+
+**Devices > Files** sends photos, videos and files to your own devices and to
+those a tailnet's policy lets you send to. Received files appear there and in
+the iOS Files app, in the tailmux folder.
+
+Other devices can't send to this iPhone through a tailnet with Shields Up, which
+is on for new tailnets. Sending from the iPhone works either way.
+
+A file that arrives while the app is closed waits in the tunnel, and the Devices
+tab shows a badge once you open the app. There is no notification. Transfers run
+one at a time and stop when the VPN does. Files pass from disk to disk, so their
+size doesn't count towards the tunnel's memory limit.
 
 ## Widget, Control Center and Shortcuts
 
