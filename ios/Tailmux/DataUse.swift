@@ -22,20 +22,31 @@ enum DataUse {
 
 struct DataUsePoints: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            ForEach(DataUse.points, id: \.title) { p in
-                HStack(alignment: .top, spacing: 14) {
-                    Image(systemName: p.symbol).font(.title3).foregroundStyle(.tint).frame(width: 30)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(p.title).font(.headline)
-                        Text(p.text).font(.subheadline).foregroundStyle(.secondary)
+        Pane {
+            Card {
+                ForEach(DataUse.points, id: \.title) { p in
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: p.symbol).font(.subheadline).foregroundStyle(Theme.fg).frame(width: 24, height: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(p.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.fg)
+                            Text(p.text).font(.footnote).foregroundStyle(Theme.fg2)
+                        }
                     }
+                    .padding(.vertical, 4)
+                    .row()
+                    .accessibilityElement(children: .combine)
+                    Hairline()
                 }
-                .accessibilityElement(children: .combine)
-            }
-            Link("Privacy policy", destination: DataUse.policy)
-                .font(.subheadline)
+                Link(destination: DataUse.policy) {
+                    HStack {
+                        Text("Privacy policy").font(.subheadline).foregroundStyle(Theme.fg)
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.caption2.weight(.semibold)).foregroundStyle(Theme.fg2)
+                    }
+                    .row()
+                }
                 .accessibilityIdentifier("privacy-policy")
+            }
         }
     }
 }
@@ -46,19 +57,21 @@ struct DataUseView: View {
     @State private var logs = LogUploads.allowed
 
     var body: some View {
-        Form {
-            Section { DataUsePoints().padding(.vertical, 6) }
+        Page(title: "Data use", pushed: true) {
+            DataUsePoints()
             if store.mode == .phone {
-                Section {
-                    Toggle("Send logs to Tailscale", isOn: $logs)
-                        .onChange(of: logs) { _, on in LogUploads.allow(on) }
-                        .accessibilityIdentifier("log-uploads")
-                } footer: {
-                    Text("Sends connection logs of every tailnet on this iPhone to Tailscale, including those with their own login server. Only turn it on for a tailnet that requires logging. Turning it off works right away. Turning it on takes effect the next time the VPN starts. If tailmux runs without the VPN, close it in the app switcher and open it again.")
+                Pane("Logs") {
+                    Card {
+                        Toggle(isOn: $logs) { SettingLabel("Send logs to Tailscale", "Only for a tailnet that requires logging.") }
+                            .toggleStyle(PillSwitchStyle())
+                            .onChange(of: logs) { _, on in LogUploads.allow(on) }
+                            .accessibilityIdentifier("log-uploads")
+                            .row()
+                    }
+                    Text("Sends connection logs of every tailnet on this iPhone to Tailscale, including those with their own login server. Turning it off works right away. Turning it on takes effect the next time the VPN starts. If tailmux runs without the VPN, close it in the app switcher and open it again.")
+                        .font(.caption).foregroundStyle(Theme.fg2).padding(.horizontal, 9).padding(.bottom, 4)
                 }
             }
         }
-        .navigationTitle("Data use")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

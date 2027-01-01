@@ -6,22 +6,30 @@ struct LogView: View {
     @State private var confirmClear = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Login links and keys are left out. The log names your tailnets and the devices and addresses you connected to. It stays on this iPhone unless you share it.")
-                    .font(.footnote).foregroundStyle(.secondary)
+        VStack(spacing: Theme.gap) {
+            ScrollView {
                 Text(shown)
                     .font(.caption2.monospaced())
+                    .foregroundStyle(Color(white: 0.96))
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
                     .accessibilityIdentifier("log-text")
             }
-            .padding()
+            .defaultScrollAnchor(.bottom)
+            .overlay {
+                if text.isEmpty { Text("Nothing logged yet").font(.footnote).foregroundStyle(Color(white: 0.7)) }
+            }
+            .background(Theme.console, in: RoundedRectangle(cornerRadius: Theme.paneRadius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.paneRadius, style: .continuous))
+            // What sharing it gives away.
+            Text("Names your tailnets and the devices and addresses you connected to. Login links and keys are left out.")
+                .font(.caption).foregroundStyle(Theme.fg2)
+                .padding(.horizontal, 10)
         }
-        .defaultScrollAnchor(.bottom)
-        .overlay {
-            if text.isEmpty { ContentUnavailableView("Nothing logged yet", systemImage: "doc.text") }
-        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
+        .background(Theme.bg)
         .navigationTitle("Log")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -35,21 +35,23 @@ final class EndToEndTests: XCTestCase {
         app.buttons["Custom"].tap()
         type("tn-server", bravo)
         tap("sheet-add")
-        XCTAssertTrue(wait(element("signin-bravo"), labelContains: "devices online", timeout: 60), "bravo connects")
+        XCTAssertTrue(wait(element("signin-bravo"), labelContains: " online", timeout: 60), "bravo connects")
         sleep(pause * 2)
         tap("finish")
 
-        // The header lights a dot per tailnet and says where tailmux runs.
+        // The header counts the connected tailnets and says where tailmux runs.
         XCTAssertTrue(wait(element("summary"), labelContains: "2 of 2 connected", timeout: 30))
         XCTAssertTrue(element("summary").label.contains("In the app"))
         sleep(pause * 2)
 
+        // The lab's control server doesn't say who is online, so its devices
+        // are folded away as offline.
         app.tabBars.buttons["Devices"].tap()
+        tap("offline-alpha")
         XCTAssertTrue(element("peer-web.alpha").waitForExistence(timeout: 20))
         XCTAssertTrue(element("peer-web.alpha").firstMatch.label.contains("macOS"), "shows what the device runs")
         sleep(pause)
-        // bravo's devices are further down a lazy list.
-        app.swipeUp()
+        tap("offline-bravo")
         XCTAssertTrue(element("peer-web.bravo").waitForExistence(timeout: 10))
         sleep(pause)
 
@@ -58,11 +60,12 @@ final class EndToEndTests: XCTestCase {
         reach("web.bravo", expect: "bravo web", tailnet: "bravo")
 
         app.tabBars.buttons["Settings"].tap()
-        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        XCTAssertTrue(element("reset").waitForExistence(timeout: 5))
         sleep(pause * 2)
 
         // A tailnet's policies change on its page, and it reconnects.
-        app.cells.containing(.staticText, identifier: "alpha").firstMatch.tap()
+        app.tabBars.buttons["Tailnets"].tap()
+        tap("tailnet-alpha")
         let shields = app.switches["policy-shields"], peers = app.switches["policy-peers"]
         XCTAssertTrue(shields.waitForExistence(timeout: 5))
         XCTAssertEqual(shields.value as? String, "1", "new tailnets start with Shields Up")
@@ -116,30 +119,28 @@ final class EndToEndTests: XCTestCase {
         tap("finish")
         XCTAssertTrue(wait(element("summary"), labelContains: "1 of 1 connected", timeout: 30))
         app.tabBars.buttons["Devices"].tap()
-        XCTAssertTrue(element("peer-web.alpha").waitForExistence(timeout: 20))
+        XCTAssertTrue(element("offline-alpha").waitForExistence(timeout: 20))
 
-        app.tabBars.buttons["Settings"].tap()
-        XCTAssertTrue(element("settings-add-tailnet").waitForExistence(timeout: 5))
-        app.cells.containing(.staticText, identifier: "alpha").firstMatch.swipeLeft()
-        app.buttons["Delete"].tap()
-        XCTAssertTrue(app.staticTexts["alpha"].waitForNonExistence(timeout: 30), "alpha leaves Settings")
+        app.tabBars.buttons["Tailnets"].tap()
+        tap("tailnet-alpha")
+        tap("remove-tailnet")
+        app.buttons.matching(NSPredicate(format: "label == 'Remove' AND identifier != 'remove-tailnet'")).firstMatch.tap()
+        XCTAssertTrue(element("no-tailnets").waitForExistence(timeout: 30), "alpha leaves Tailnets")
         app.tabBars.buttons["Devices"].tap()
-        XCTAssertTrue(element("peer-web.alpha").waitForNonExistence(timeout: 20), "alpha's devices go with it")
+        XCTAssertTrue(element("offline-alpha").waitForNonExistence(timeout: 20), "alpha's devices go with it")
 
         // A fresh start, from the config without tailnets.
         app.terminate()
         app.launchArguments = []
         app.launch()
         XCTAssertTrue(element("no-tailnets").waitForExistence(timeout: 20), "tailmux starts without tailnets")
-        app.tabBars.buttons["Settings"].tap()
-        tap("settings-add-tailnet")
+        tap("add-tailnet")
         type("tn-name", "bravo")
         app.buttons["Custom"].tap()
         type("tn-server", bravo)
         tap("sheet-add")
-        XCTAssertTrue(app.navigationBars["Add a tailnet"].waitForNonExistence(timeout: 20), "the sheet closes")
-        app.tabBars.buttons["Tailnets"].tap()
-        XCTAssertTrue(wait(element("state-bravo"), labelContains: "devices online", timeout: 60), "bravo connects")
+        XCTAssertTrue(element("sheet-add").waitForNonExistence(timeout: 20), "the sheet closes")
+        XCTAssertTrue(wait(element("tailnet-bravo"), labelContains: " online", timeout: 60), "bravo connects")
         sleep(pause * 2)
     }
 
@@ -166,7 +167,7 @@ final class EndToEndTests: XCTestCase {
         app.tabBars.buttons["Tailnets"].tap()
         flip("bravo")
         XCTAssertTrue(wait(element("summary"), labelContains: "2 of 3 connected", timeout: 20))
-        XCTAssertEqual(app.staticTexts["state-bravo"].label, "Off")
+        XCTAssertEqual(element("tailnet-bravo").label, "bravo, Off")
         sleep(pause)
         app.tabBars.buttons["Reach"].tap()
         submit("web.bravo")
@@ -212,7 +213,7 @@ final class EndToEndTests: XCTestCase {
         tap("vpn-skip")
 
         // alpha signs in by itself (the lab needs no login).
-        XCTAssertTrue(wait(element("signin-alpha"), labelContains: "devices online", timeout: 60), "alpha connects")
+        XCTAssertTrue(wait(element("signin-alpha"), labelContains: " online", timeout: 60), "alpha connects")
     }
 
     private func element(_ id: String) -> XCUIElement {

@@ -21,15 +21,18 @@ struct OnboardingView: View {
             }
         }
         .transition(.asymmetric(insertion: .move(edge: .trailing), removal: .move(edge: .leading)).combined(with: .opacity))
+        .background(Theme.bg)
         .overlay(alignment: .topLeading) {
             if let prev = back.last, step != .signIn {
                 Button {
                     withAnimation(.snappy) { step = prev; back.removeLast() }
                 } label: {
-                    Image(systemName: "chevron.left").font(.title3.weight(.semibold)).padding(12)
+                    Image(systemName: "chevron.left").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.fg)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Back")
-                .padding(.leading, 8)
+                .padding(.leading, 6)
             }
         }
     }
@@ -42,40 +45,40 @@ struct OnboardingView: View {
     }
 }
 
-/// The shared layout of an onboarding page: a header, content, and a
+/// The shared layout of an onboarding page: a title, content, and a
 /// primary button pinned to the bottom.
 private struct StepPage<Content: View, Footer: View>: View {
-    var symbol: String?
     var title: String
-    var subtitle: String
+    var subtitle: String?
     @ViewBuilder var content: Content
     @ViewBuilder var footer: Footer
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if let symbol {
-                        Image(systemName: symbol)
-                            .font(.system(size: 40, weight: .medium))
-                            .foregroundStyle(.tint)
-                            .padding(.top, 56)
+                VStack(alignment: .leading, spacing: Theme.gap) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(title).font(.title2.weight(.semibold)).tracking(-0.5).foregroundStyle(Theme.fg)
+                            .accessibilityAddTraits(.isHeader)
+                        if let subtitle { Text(subtitle).font(.footnote).foregroundStyle(Theme.fg2) }
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(title).font(.largeTitle.bold())
-                        Text(subtitle).font(.body).foregroundStyle(.secondary)
-                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 52)
+                    .padding(.bottom, 8)
                     content
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 12)
                 .padding(.bottom, 24)
             }
             .scrollDismissesKeyboard(.interactively)
-            VStack(spacing: 10) { footer }
-                .padding(.horizontal, 24)
+            VStack(spacing: 2) { footer }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
                 .padding(.bottom, 12)
         }
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -88,15 +91,12 @@ private struct PrimaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack {
-                if busy { ProgressView().tint(.white) }
-                Text(title).font(.headline)
+            HStack(spacing: 8) {
+                if busy { ProgressView().controlSize(.small).tint(Theme.bg) }
+                Text(title)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
         }
-        .buttonStyle(.borderedProminent)
-        .controlSize(.large)
+        .buttonStyle(PillButtonStyle(prominent: true, size: .wide))
         .disabled(disabled || busy)
         .accessibilityIdentifier(id)
     }
@@ -110,47 +110,19 @@ private struct WelcomeStep: View {
     var body: some View {
         VStack(spacing: 0) {
             Spacer()
-            DotsMark(size: 132)
-                .shadow(color: .black.opacity(0.25), radius: 20, y: 10)
-            Wordmark(size: 48).padding(.top, 22)
+            DotsMark(size: 64)
+            Wordmark(size: 36).padding(.top, 14)
             Text("Every tailnet, at once.")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .padding(.top, 4)
-            VStack(alignment: .leading, spacing: 18) {
-                Feature(symbol: "circle.grid.3x3.fill", title: "Join all your tailnets",
-                        text: "Work, home, a client's Headscale: on together, each with its own login.")
-                Feature(symbol: "character.cursor.ibeam", title: "Names just work",
-                        text: "db.home, grafana.work and every MagicDNS name, side by side.")
-                Feature(symbol: "arrow.triangle.branch", title: "Overlaps stay apart",
-                        text: "Two tailnets can use the same IPs. tailmux sends each connection to the right one.")
-            }
-            .padding(.top, 36)
-            .padding(.horizontal, 32)
+                .font(.subheadline)
+                .foregroundStyle(Theme.fg2)
+                .padding(.top, 2)
             Spacer()
             PrimaryButton(title: "Get started", id: "get-started", action: next)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 16)
                 .padding(.bottom, 12)
         }
-    }
-
-    struct Feature: View {
-        var symbol: String
-        var title: String
-        var text: String
-
-        var body: some View {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: symbol)
-                    .font(.title3)
-                    .foregroundStyle(.tint)
-                    .frame(width: 30)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.headline)
-                    Text(text).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-        }
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -160,8 +132,7 @@ private struct DataUseStep: View {
     var next: () -> Void
 
     var body: some View {
-        StepPage(symbol: "hand.raised.fill", title: "Your data",
-                 subtitle: "What tailmux does with it, before you set anything up.") {
+        StepPage(title: "Your data") {
             DataUsePoints()
         } footer: {
             PrimaryButton(title: "Continue", id: "data-use-continue", action: next)
@@ -176,20 +147,16 @@ private struct ModeStep: View {
     var next: (RunMode) -> Void
 
     var body: some View {
-        StepPage(symbol: nil, title: "Where are your tailnets?", subtitle: "You can change this later in Settings.") {
-            VStack(spacing: 14) {
-                card(.phone, symbol: "iphone", title: "On this iPhone",
-                     text: "tailmux joins each tailnet from this phone and runs as a VPN, so every app can reach them.")
+        StepPage(title: "Setup") {
+            Pane {
+                card(.phone, symbol: "iphone", title: "On this iPhone", text: "A VPN that every app can use.")
                 #if targetEnvironment(simulator)
-                card(.mac, symbol: "desktopcomputer", title: "On my Mac",
-                     text: "Your Mac already runs tailmux. See its tailnets and switch them from here.")
+                card(.mac, symbol: "desktopcomputer", title: "On my Mac", text: "Control the tailmux your Mac runs.")
                 #endif
             }
-            .padding(.top, 8)
         } footer: {
             EmptyView()
         }
-        .padding(.top, 40)
     }
 
     private func card(_ m: RunMode, symbol: String, title: String, text: String) -> some View {
@@ -197,20 +164,15 @@ private struct ModeStep: View {
             store.setMode(m)
             next(m)
         } label: {
-            HStack(alignment: .top, spacing: 16) {
-                Image(systemName: symbol)
-                    .font(.system(size: 30))
-                    .foregroundStyle(.tint)
-                    .frame(width: 40)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.headline).foregroundStyle(.primary)
-                    Text(text).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+            Card {
+                HStack(spacing: 12) {
+                    Image(systemName: symbol).font(.body).foregroundStyle(Theme.fg2).frame(width: 24)
+                    SettingLabel(title, text)
+                    Spacer(minLength: 0)
+                    Chevron()
                 }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right").foregroundStyle(.tertiary)
+                .row(minHeight: 56)
             }
-            .padding(18)
-            .background(.background.secondary, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mode-\(m.rawValue)")
@@ -225,56 +187,74 @@ struct TailnetFields: View {
     @State private var custom = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            field("Name", hint: "Used in names like web.\(draft.cleanName.isEmpty ? "home" : draft.cleanName)") {
-                TextField("home", text: $draft.name)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("tn-name")
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Login server").font(.subheadline.weight(.medium))
-                Picker("Login server", selection: $custom) {
-                    Text("Tailscale").tag(false)
-                    Text("Custom").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityIdentifier("tn-server-kind")
-                .onChange(of: custom) { _, c in if !c { draft.controlURL = "" } }
-                if custom {
-                    TextField("https://headscale.example.com", text: $draft.controlURL)
+        Pane {
+            Card {
+                LabeledField("Name", hint: "web.\(draft.cleanName.isEmpty ? "home" : draft.cleanName) reaches its web device.") {
+                    TextField("home", text: $draft.name)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .padding(12)
-                        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-                        .accessibilityIdentifier("tn-server")
+                        .accessibilityIdentifier("tn-name")
+                }
+                Hairline()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Login server").font(.footnote.weight(.medium)).foregroundStyle(Theme.fg)
+                    Picker("Login server", selection: $custom) {
+                        Text("Tailscale").tag(false)
+                        Text("Custom").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .accessibilityIdentifier("tn-server-kind")
+                    .onChange(of: custom) { _, c in if !c { draft.controlURL = "" } }
+                    if custom {
+                        TextField("https://headscale.example.com", text: $draft.controlURL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .accessibilityIdentifier("tn-server")
+                            .field()
+                    }
+                }
+                .padding(12)
+                Hairline()
+                LabeledField("Auth key", hint: "Optional. Without one, you log in with a browser.") {
+                    SecureField("tskey-auth-…", text: $draft.authKey)
+                        .accessibilityIdentifier("tn-key")
                 }
             }
-            Toggle("Shields Up", isOn: $draft.shieldsUp)
-                .accessibilityIdentifier("tn-shields")
-            Text("Block incoming connections from this tailnet. You can still connect to peers.")
-                .font(.caption).foregroundStyle(.secondary)
-            Toggle("Peers only", isOn: $draft.peerOnly)
-                .accessibilityIdentifier("tn-peers")
-            Text("Ignore advertised subnets and DNS settings. Peer names still work.")
-                .font(.caption).foregroundStyle(.secondary)
-            field("Auth key (optional)", hint: "Without one, you sign in with a browser.") {
-                SecureField("tskey-auth-…", text: $draft.authKey)
-                    .accessibilityIdentifier("tn-key")
+            Card {
+                Toggle(isOn: $draft.shieldsUp) { SettingLabel("Shields Up", "Block incoming connections.") }
+                    .accessibilityIdentifier("tn-shields")
+                    .row()
+                Hairline()
+                Toggle(isOn: $draft.peerOnly) { SettingLabel("Peers only", "Ignore its subnets and DNS settings.") }
+                    .accessibilityIdentifier("tn-peers")
+                    .row()
             }
+            .toggleStyle(PillSwitchStyle())
         }
         .onAppear { custom = !draft.controlURL.isEmpty }
     }
+}
 
-    private func field(_ label: String, hint: String, @ViewBuilder _ content: () -> some View) -> some View {
+/// A name, its field, and a hint under it.
+private struct LabeledField<Content: View>: View {
+    var label: String
+    var hint: String
+    @ViewBuilder var content: Content
+
+    init(_ label: String, hint: String, @ViewBuilder content: () -> Content) {
+        self.label = label
+        self.hint = hint
+        self.content = content()
+    }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.subheadline.weight(.medium))
-            content()
-                .padding(12)
-                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-            Text(hint).font(.caption).foregroundStyle(.secondary)
+            Text(label).font(.footnote.weight(.medium)).foregroundStyle(Theme.fg)
+            content.field()
+            Text(hint).font(.caption).foregroundStyle(Theme.fg2)
         }
+        .padding(12)
     }
 }
 
@@ -287,22 +267,21 @@ private struct FirstTailnetStep: View {
     @State private var error: String?
 
     var body: some View {
-        StepPage(symbol: "plus.circle.fill", title: "Add a tailnet",
-                 subtitle: "Start with one. You can add the rest once it's running.") {
+        StepPage(title: "Add tailnet") {
             TailnetFields(draft: $draft)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("This iPhone's name").font(.subheadline.weight(.medium))
-                TextField("iphone", text: $deviceName)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .padding(12)
-                    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-                    .accessibilityIdentifier("tn-device")
-                Text("How it shows up in each tailnet's device list.").font(.caption).foregroundStyle(.secondary)
+            Pane {
+                Card {
+                    LabeledField("Device name", hint: "How this iPhone shows up in each tailnet.") {
+                        TextField("iphone", text: $deviceName)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .accessibilityIdentifier("tn-device")
+                    }
+                }
             }
-            if let error { Text(error).font(.callout).foregroundStyle(.red) }
+            if let error { Notice(text: error, color: Theme.red) }
         } footer: {
-            PrimaryButton(title: "Add tailnet", id: "tn-add", disabled: draft.cleanName.isEmpty, action: add)
+            PrimaryButton(title: "Add", id: "tn-add", disabled: draft.cleanName.isEmpty, action: add)
         }
     }
 
@@ -326,29 +305,31 @@ private struct VPNStep: View {
     @State private var failed = false
 
     var body: some View {
-        StepPage(symbol: "lock.shield.fill", title: "Install the VPN",
-                 subtitle: "tailmux runs as a VPN, so Safari, ssh apps and everything else can reach your tailnets.") {
-            VStack(alignment: .leading, spacing: 14) {
-                Bullet(symbol: "checkmark.shield", text: "Only tailnet traffic goes through it. The rest of the internet stays direct, unless you pick an exit node.")
-                Bullet(symbol: "hand.raised", text: "iOS will ask you to allow adding a VPN configuration.")
-                Bullet(symbol: "exclamationmark.triangle", text: "iOS runs one VPN at a time. Turning tailmux on turns the Tailscale app's VPN off, and the other way round.")
+        StepPage(title: "Install VPN", subtitle: "So every app can reach your tailnets.") {
+            Pane {
+                Card {
+                    fact("arrow.triangle.branch", "Only tailnet traffic goes through it.")
+                    Hairline()
+                    fact("hand.raised", "iOS asks you to allow it.")
+                    Hairline()
+                    fact("exclamationmark.triangle", "It turns off any other VPN, such as the Tailscale app's.")
+                }
             }
             if failed, let err = phone.vpnError {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("The VPN couldn't be installed", systemImage: "xmark.octagon.fill")
-                        .font(.headline).foregroundStyle(.red)
-                    Text(err).font(.callout)
-                    Text("You can still go on. tailmux will run inside this app: the tailnets work in tailmux itself, but not in other apps.")
-                        .font(.callout).foregroundStyle(.secondary)
+                Pane("Not installed") {
+                    Card {
+                        Notice(text: err, color: Theme.red)
+                        Hairline()
+                        Text("You can go on without it. Your tailnets will work in tailmux, not in other apps.")
+                            .font(.footnote).foregroundStyle(Theme.fg2).row()
+                    }
                 }
-                .padding(14)
-                .background(.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("vpn-error")
             }
         } footer: {
             if failed {
-                PrimaryButton(title: "Continue without VPN", id: "vpn-skip") { next() }
+                PrimaryButton(title: "Continue", id: "vpn-skip") { next() }
             } else {
                 PrimaryButton(title: "Install VPN", id: "vpn-install", busy: busy) {
                     busy = true
@@ -362,20 +343,19 @@ private struct VPNStep: View {
                         busy = false
                     }
                 }
-                Button("Not now") { next() }.accessibilityIdentifier("vpn-later")
+                Button("Not now") { next() }
+                    .font(.subheadline).foregroundStyle(Theme.fg2).frame(minHeight: 44)
+                    .accessibilityIdentifier("vpn-later")
             }
         }
     }
 
-    struct Bullet: View {
-        var symbol: String
-        var text: String
-        var body: some View {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: symbol).foregroundStyle(.tint).frame(width: 24)
-                Text(text).font(.subheadline)
-            }
+    private func fact(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).font(.footnote).foregroundStyle(Theme.fg2).frame(width: 20)
+            Text(text).font(.footnote).foregroundStyle(Theme.fg)
         }
+        .row(minHeight: 40)
     }
 }
 
@@ -389,57 +369,54 @@ private struct SignInStep: View {
     @State private var adding = false
 
     var body: some View {
-        StepPage(symbol: "person.badge.key.fill", title: "Sign in",
-                 subtitle: "Each tailnet has its own login. tailmux notices when you've signed in.") {
-            VStack(spacing: 10) {
+        StepPage(title: "Log in", subtitle: "Each tailnet has its own login.") {
+            Pane {
                 if store.tailnets.isEmpty {
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text(store.offline == nil ? "Starting tailmux…" : "Waiting for tailmux…").foregroundStyle(.secondary)
+                    Card {
+                        HStack(spacing: 10) {
+                            ProgressView().controlSize(.small)
+                            Text(store.offline == nil ? "Starting tailmux…" : "Waiting for tailmux…")
+                                .font(.footnote).foregroundStyle(Theme.fg2)
+                        }
+                        .row(minHeight: 48)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
                 }
                 ForEach(store.tailnets) { t in
-                    HStack(spacing: 12) {
-                        Circle().fill(t.running ? store.color(for: t.name) : Color.secondary.opacity(0.3)).frame(width: 12, height: 12)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(t.name).font(.headline)
-                            Text(state(t)).font(.caption).foregroundStyle(.secondary)
+                    Card {
+                        HStack(spacing: 10) {
+                            Dot(color: t.running ? store.color(for: t.name) : Color.primary.opacity(0.2))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(t.name).font(.subheadline.weight(.medium)).foregroundStyle(Theme.fg)
+                                Text(t.detail).font(.caption).foregroundStyle(Theme.fg2)
+                            }
+                            Spacer()
+                            if t.running {
+                                Image(systemName: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Theme.green)
+                            } else if let url = t.login {
+                                Button("Log in") { openURL(url) }.buttonStyle(PillButtonStyle(prominent: true))
+                            } else {
+                                ProgressView().controlSize(.small)
+                            }
                         }
-                        Spacer()
-                        if t.running {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title2)
-                        } else if let url = t.authUrl.flatMap(URL.init(string:)) {
-                            Button("Sign in") { openURL(url) }.buttonStyle(.bordered)
-                        } else {
-                            ProgressView()
-                        }
+                        .row(minHeight: 48)
                     }
-                    .padding(16)
-                    .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("signin-\(t.name)")
                 }
-                Button {
-                    adding = true
-                } label: {
-                    Label("Add another tailnet", systemImage: "plus")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
-                        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 14))
+                Button { adding = true } label: {
+                    Label("Add tailnet", systemImage: "plus").font(.subheadline).foregroundStyle(Theme.fg).row()
                 }
+                .buttonStyle(.plain)
                 .disabled(store.status == nil)
                 .accessibilityIdentifier("add-another")
             }
             if phone.vpnInstalled, let e = phone.vpnError {
-                Text("The VPN didn't start: \(e)").font(.callout).foregroundStyle(.red)
+                Notice(text: "The VPN didn't start: \(e)", color: Theme.red)
                     .accessibilityIdentifier("vpn-stopped")
             }
-            if let e = phone.inAppError { Text(e).font(.callout).foregroundStyle(.red) }
+            if let e = phone.inAppError { Notice(text: e, color: Theme.red) }
         } footer: {
-            PrimaryButton(title: store.runningCount > 0 ? "Done" : "Finish later", id: "finish", action: finish)
+            PrimaryButton(title: store.runningCount > 0 ? "Done" : "Later", id: "finish", action: finish)
         }
         .sheet(isPresented: $adding) { AddTailnetSheet() }
         .onAppear {
@@ -448,13 +425,6 @@ private struct SignInStep: View {
         }
     }
 
-    private func state(_ t: TailnetStatus) -> String {
-        if t.running { return "\(t.online) of \(t.peers) devices online" }
-        if t.needsSignature { return "Needs a Tailnet Lock signature" }
-        if t.authUrl != nil { return "Needs you to sign in" }
-        if let e = t.error, !e.isEmpty { return e }
-        return t.state ?? "Starting"
-    }
 }
 
 // MARK: Mac
@@ -467,29 +437,31 @@ private struct MacStep: View {
     @State private var tried = false
 
     var body: some View {
-        StepPage(symbol: "desktopcomputer", title: "Connect to your Mac",
-                 subtitle: "Enter the address of tailmux's API on your Mac: an IP address and port, like 100.101.102.103:1056.") {
-            TextField("100.101.102.103:1056", text: $address)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .padding(12)
-                .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityIdentifier("mac-address")
-                .onSubmit(connect)
-            Text("By default tailmux only listens on the Mac itself. Set `http` in its config to an address this phone can reach, such as the Mac's tailnet IP. Anyone who can reach that address can control tailmux.")
-                .font(.caption).foregroundStyle(.secondary)
-            if tried && !checking {
-                if let s = store.status {
-                    Label("Found \(s.tailnets.count) tailnets: \(s.tailnets.map(\.name).joined(separator: ", "))", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
-                        .accessibilityIdentifier("mac-found")
-                } else {
-                    Label(store.offline ?? "Nothing answered there.", systemImage: "xmark.octagon.fill")
-                        .foregroundStyle(.red)
-                        .accessibilityIdentifier("mac-error")
+        StepPage(title: "Connect", subtitle: "The address of tailmux's API on your Mac.") {
+            Pane {
+                Card {
+                    TextField("100.101.102.103:1056", text: $address)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .keyboardType(.URL)
+                        .accessibilityIdentifier("mac-address")
+                        .onSubmit(connect)
+                        .field()
+                        .padding(6)
+                    if tried && !checking {
+                        Hairline()
+                        if let s = store.status {
+                            Notice(text: "Found \(s.tailnets.map(\.name).joined(separator: ", "))", color: Theme.green)
+                                .accessibilityIdentifier("mac-found")
+                        } else {
+                            Notice(text: store.offline ?? "Nothing answered there.", color: Theme.red)
+                                .accessibilityIdentifier("mac-error")
+                        }
+                    }
                 }
             }
+            Text("Set `http` in its config to an address this phone can reach. Anyone who can reach it can control tailmux.")
+                .font(.caption).foregroundStyle(Theme.fg2).padding(.horizontal, 10)
         } footer: {
             if store.status != nil && tried {
                 PrimaryButton(title: "Done", id: "finish", action: finish)
@@ -530,18 +502,22 @@ struct AddTailnetSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: Theme.gap) {
                     if let name = deferredName {
-                        deferredSignIn(name)
+                        VStack(alignment: .leading, spacing: 8) { deferredSignIn(name) }
+                            .font(.footnote)
+                            .buttonStyle(PillButtonStyle(prominent: true))
+                            .padding(.horizontal, 8)
                     } else {
                         TailnetFields(draft: $draft)
                             .disabled(busy)
                     }
-                    if let error { Text(error).font(.callout).foregroundStyle(.red) }
+                    if let error { Notice(text: error, color: Theme.red) }
                 }
-                .padding(20)
+                .padding(10)
             }
-            .navigationTitle("Add a tailnet")
+            .background(Theme.bg)
+            .navigationTitle("Add tailnet")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(deferredName == nil ? "Cancel" : "Done") { dismiss() } }
@@ -559,9 +535,9 @@ struct AddTailnetSheet: View {
 
     @ViewBuilder private func deferredSignIn(_ name: String) -> some View {
         let node = store.tailnets.first { $0.name == name }
-        Text("\(name) saved").font(.headline)
+        Text("\(name) saved").font(.subheadline.weight(.semibold))
         if let offline = store.offline {
-            Text(offline).foregroundStyle(.secondary)
+            Text(offline).foregroundStyle(Theme.fg2)
         } else if let node, node.enabled {
             if let url = node.authUrl.flatMap(URL.init(string:)) {
                 Button("Sign in to \(name)") { openURL(url) }
@@ -576,7 +552,7 @@ struct AddTailnetSheet: View {
             } else if node.running {
                 Text("Connected. Save your VPN On Demand rules again to use this tailnet's MagicDNS suffix.")
             } else if let problem = node.problem {
-                Text(problem).foregroundStyle(.red)
+                Text(problem).foregroundStyle(Theme.red)
             } else {
                 Text(node.state ?? "Starting…")
             }

@@ -58,6 +58,7 @@ struct RootView: View {
             NavigationStack { SettingsView() }
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
+        .tint(Theme.fg)
         .alert("tailmux", isPresented: Binding(
             get: { store.actionError != nil },
             set: { if !$0 { store.actionError = nil } }
@@ -86,21 +87,27 @@ struct OfflineView: View {
     }
 
     var body: some View {
-        ContentUnavailableView {
-            Label(vpnOff ? "The VPN is off" : "Can't reach tailmux", systemImage: "bolt.horizontal.circle")
-        } description: {
-            if vpnOff {
-                Text(phone.vpnError ?? "Turn it on to reach your tailnets. iOS runs one VPN at a time, so this stops any other.")
-            } else {
-                Text(store.mode == .phone ? "tailmux isn't answering on this iPhone." : "Nothing answered at \(store.address).\n\(store.offline ?? "")")
+        Pane {
+            VStack(spacing: 6) {
+                Text(vpnOff ? "VPN off" : "Can't reach tailmux").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.fg)
+                Text(reason).font(.footnote).foregroundStyle(Theme.fg2).multilineTextAlignment(.center)
+                if vpnOff {
+                    Button("Turn on") { phone.connectVPN() }.buttonStyle(PillButtonStyle(prominent: true))
+                } else {
+                    NavigationLink("Settings") { SettingsView(pushed: true) }.buttonStyle(PillButtonStyle(prominent: true))
+                }
             }
-        } actions: {
-            if vpnOff {
-                Button("Turn on VPN") { phone.connectVPN() }.buttonStyle(.borderedProminent)
-            } else {
-                NavigationLink("Settings") { SettingsView() }
-            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 20)
+            .padding(.bottom, 13)
+            .padding(.horizontal, 16)
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("offline")
+    }
+
+    private var reason: String {
+        if vpnOff { return phone.vpnError ?? "Turning it on stops any other VPN." }
+        return store.mode == .phone ? "It isn't answering on this iPhone." : "Nothing answered at \(store.address)."
     }
 }

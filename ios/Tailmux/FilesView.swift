@@ -104,56 +104,68 @@ struct FilesView: View {
     @State private var preparing = 0
     @State private var error: String?
 
+    @State private var deleting: URL?
+
     var body: some View {
-        List {
-            if let error { Text(error).foregroundStyle(.red).accessibilityIdentifier("files-error") }
+        Page(title: "Files", pushed: true) {
+            if let error { Pane { Notice(text: error, color: Theme.red).accessibilityIdentifier("files-error") } }
             if !transfers.isEmpty || preparing > 0 {
-                Section("Transfers") {
-                    if preparing > 0 { HStack { Text("Preparing…"); Spacer(); ProgressView() } }
-                    ForEach(transfers.reversed()) { t in
-                        TransferRow(t: t).swipeActions {
-                            if t.incoming && t.state != "done" && !t.active {
-                                Button("Try again") { cancel(t) }.tint(.accentColor)
-                            } else {
-                                Button(t.active ? "Cancel" : "Clear", role: .destructive) { cancel(t) }
+                Pane("Transfers") {
+                    Card {
+                        if preparing > 0 {
+                            HStack {
+                                Text("Preparing…").font(.subheadline).foregroundStyle(Theme.fg2)
+                                Spacer()
+                                ProgressView().controlSize(.small)
                             }
+                            .row()
+                        }
+                        ForEach(Array(transfers.reversed().enumerated()), id: \.element.id) { i, t in
+                            if i > 0 || preparing > 0 { Hairline() }
+                            TransferRow(t: t) { cancel(t) }
                         }
                     }
                 }
             }
-            Section {
-                ForEach(received, id: \.self) { url in
-                    ShareLink(item: url) { ReceivedRow(url: url) }
-                        .accessibilityIdentifier("received-\(url.lastPathComponent)")
+            Pane("Received") {
+                Card {
+                    ForEach(Array(received.enumerated()), id: \.element) { i, url in
+                        if i > 0 { Hairline() }
+                        ShareLink(item: url) { ReceivedRow(url: url) }
+                            .buttonStyle(.plain)
+                            .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { deleting = url } }
+                            .accessibilityIdentifier("received-\(url.lastPathComponent)")
+                    }
+                    if received.isEmpty { Text("Nothing yet").font(.footnote).foregroundStyle(Theme.fg2).row() }
                 }
-                .onDelete { idx in
-                    for i in idx { try? FileManager.default.removeItem(at: received[i]) }
-                    received = FileFolders.list()
-                }
-                if received.isEmpty { Text("Nothing yet").foregroundStyle(.secondary) }
-            } header: {
-                Text("Received")
-            } footer: {
-                Text("Also in the Files app, in the tailmux folder." + shielded)
+                note("Also in the Files app, in the tailmux folder." + shielded)
             }
-            Section {
-                ForEach(targets ?? []) { t in
-                    Button { target = t; choosing = true } label: { TargetRow(t: t) }
-                        .disabled(!t.online)
-                        .accessibilityIdentifier("send-\(t.name).\(t.tailnet)")
+            Pane("Send to") {
+                Card {
+                    ForEach(Array((targets ?? []).enumerated()), id: \.element) { i, t in
+                        if i > 0 { Hairline() }
+                        Button { target = t; choosing = true } label: { TargetRow(t: t) }
+                            .buttonStyle(.plain)
+                            .disabled(!t.online)
+                            .accessibilityIdentifier("send-\(t.name).\(t.tailnet)")
+                    }
+                    if targets == nil { ProgressView().controlSize(.small).row() }
+                    if targets?.isEmpty == true {
+                        Text(store.offline == nil ? "No devices" : "Turn on the VPN to send files.")
+                            .font(.footnote).foregroundStyle(Theme.fg2).row()
+                    }
                 }
-                if targets == nil { ProgressView() }
-                if targets?.isEmpty == true {
-                    Text(store.offline == nil ? "No devices" : "Turn on the VPN to send files.").foregroundStyle(.secondary)
-                }
-            } header: {
-                Text("Send to")
-            } footer: {
-                Text("Your own devices, and those a tailnet's policy lets you send files to.")
+                note("Your own devices, and those a tailnet's policy lets you send files to.")
             }
         }
-        .navigationTitle("Files")
-        .navigationBarTitleDisplayMode(.inline)
+        .confirmationDialog("Delete \(deleting?.lastPathComponent ?? "")?", isPresented: Binding(
+            get: { deleting != nil }, set: { if !$0 { deleting = nil } }
+        ), titleVisibility: .visible, presenting: deleting) { url in
+            Button("Delete", role: .destructive) {
+                do { try FileManager.default.removeItem(at: url) } catch { self.error = error.localizedDescription }
+                received = FileFolders.list()
+            }
+        }
         .confirmationDialog("Send to \(target?.name ?? "")", isPresented: $choosing, titleVisibility: .visible) {
             Button("Photos and videos") { pickingPhotos = true }
             Button("Files") { pickingFiles = true }
@@ -186,6 +198,10 @@ struct FilesView: View {
                 if Task.isCancelled { return }
             }
         }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(Theme.fg2).padding(.horizontal, 9).padding(.bottom, 4)
     }
 
     private var shielded: String {
@@ -239,27 +255,40 @@ struct FilesView: View {
 private struct TransferRow: View {
     @Environment(Store.self) private var store
     var t: FileTransfer
+    /// Cancels it, clears it from the list, or asks for it again.
+    var act: () -> Void
+
+    private var again: Bool { t.incoming && t.state != "done" && !t.active }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(t.name).lineLimit(1).truncationMode(.middle)
-            if t.state == "moving" { ProgressView(value: Double(min(t.moved, t.size)), total: Double(max(t.size, 1))) }
-            HStack(spacing: 6) {
-                Circle().fill(store.color(for: t.tailnet)).frame(width: 7, height: 7)
-                Text(status).font(.caption).foregroundStyle(t.error == nil ? Color.secondary : Color.red)
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(t.name).font(.subheadline).foregroundStyle(Theme.fg).lineLimit(1).truncationMode(.middle)
+                if t.state == "moving" {
+                    ProgressView(value: Double(min(t.moved, t.size)), total: Double(max(t.size, 1))).tint(store.color(for: t.tailnet))
+                }
+                HStack(spacing: 6) {
+                    Dot(color: store.color(for: t.tailnet), size: 6)
+                    Text(status).font(.caption).foregroundStyle(t.error == nil ? Theme.fg2 : Theme.red)
+                }
             }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("transfer-\(t.name)")
+            Spacer(minLength: 0)
+            Button(again ? "Retry" : t.active ? "Cancel" : "Clear", action: act)
+                .buttonStyle(PillButtonStyle(prominent: again))
+                .accessibilityLabel("\(again ? "Retry" : t.active ? "Cancel" : "Clear") \(t.name)")
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("transfer-\(t.name)")
+        .row()
     }
 
     private var status: String {
-        if let e = t.error { return t.incoming ? e + ". Swipe to try again." : e }
+        if let e = t.error { return e }
         let size = t.size.formatted(.byteCount(style: .file))
         switch (t.state, t.incoming) {
         case ("done", true): return "Received \(size) from \(t.tailnet)"
         case ("done", false): return "Sent \(size) to \(t.device ?? t.tailnet)"
-        case ("cancelled", _): return "Cancelled. Swipe to receive it after all."
+        case ("cancelled", _): return "Cancelled"
         case ("waiting", _): return "Waiting, \(size)"
         case (_, true): return "Receiving \(size) from \(t.tailnet)"
         default: return "Sending \(size) to \(t.device ?? t.tailnet)"
@@ -271,16 +300,15 @@ private struct ReceivedRow: View {
     var url: URL
 
     var body: some View {
-        HStack {
-            VStack(alignment: .leading) {
-                Text(url.lastPathComponent).foregroundStyle(Color.primary).lineLimit(1).truncationMode(.middle)
-                if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
-                    Text(Int64(size).formatted(.byteCount(style: .file))).font(.caption).foregroundStyle(Color.secondary)
-                }
+        HStack(spacing: 10) {
+            Text(url.lastPathComponent).font(.subheadline).foregroundStyle(Theme.fg).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+            if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                Text(Int64(size).formatted(.byteCount(style: .file))).font(.caption).foregroundStyle(Theme.fg2)
             }
-            Spacer()
-            Image(systemName: "square.and.arrow.up")
+            Image(systemName: "square.and.arrow.up").font(.footnote).foregroundStyle(Theme.fg2)
         }
+        .row()
     }
 }
 
@@ -289,12 +317,14 @@ private struct TargetRow: View {
     var t: FileTarget
 
     var body: some View {
-        HStack {
-            Circle().fill(store.color(for: t.tailnet)).frame(width: 8, height: 8)
-            Text(t.name).foregroundStyle(t.online ? Color.primary : Color.secondary)
-            Spacer()
-            Text([t.tailnet, t.online ? t.os : "Offline"].compactMap { $0 }.joined(separator: " · "))
-                .font(.caption).foregroundStyle(Color.secondary)
+        HStack(spacing: 10) {
+            OSIcon(os: t.os).foregroundStyle(t.online ? Theme.fg : Theme.fg2)
+            Text(t.name).font(.subheadline).foregroundStyle(t.online ? Theme.fg : Theme.fg2)
+            Spacer(minLength: 0)
+            if !t.online { Text("Offline").font(.caption).foregroundStyle(Theme.fg2) }
+            Dot(color: store.color(for: t.tailnet), size: 6)
+            Text(t.tailnet).font(.caption).foregroundStyle(Theme.fg2)
         }
+        .row()
     }
 }

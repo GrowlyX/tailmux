@@ -1,175 +1,265 @@
-import Charts
 import SwiftUI
 
 struct TailnetsView: View {
     @Environment(Store.self) private var store
     @Environment(Phone.self) private var phone
-
-    var body: some View {
-        Group {
-            if store.status != nil || hasSwitch {
-                list
-            } else if store.offline != nil {
-                OfflineView()
-            } else {
-                ProgressView()
-            }
-        }
-        .navigationTitle("Tailnets")
-        .refreshable { await store.refresh(); await store.refreshSlow() }
-    }
+    @State private var adding = false
 
     private var hasSwitch: Bool { store.mode == .phone && phone.vpnInstalled }
 
-    private var list: some View {
-        List {
-            if hasSwitch {
-                Section {
-                    VPNToggle()
-                } footer: {
-                    if let e = phone.vpnError {
-                        Text(e).foregroundStyle(.red)
-                    } else if !phone.vpnOn {
-                        Text("Turn it on to reach your tailnets. This stops any other VPN.")
-                    }
-                }
-            } else {
-                Section {
-                    SummaryLine()
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
-                }
-                .listSectionSpacing(.compact)
+    var body: some View {
+        Page(title: "Tailnets") {
+            if store.mode == .phone {
+                Button { adding = true } label: { Label("Add", systemImage: "plus") }
+                    .buttonStyle(PillButtonStyle(prominent: true))
+                    .disabled(store.status == nil)
+                    .accessibilityIdentifier("add-tailnet")
+            } else if store.status != nil {
+                SummaryLine()
             }
-            if store.status != nil && (phone.vpnConnected || !hasSwitch) { live }
+        } content: {
+            if hasSwitch {
+                Pane { Card { VPNToggle() } }
+                if let e = phone.vpnError { Notice(text: e, color: Theme.red) }
+            } else if store.mode == .phone {
+                SummaryLine().padding(.horizontal, 10).padding(.bottom, 4)
+            }
+            if store.status != nil && (phone.vpnConnected || !hasSwitch) {
+                live
+            } else if !hasSwitch {
+                if store.offline != nil { OfflineView() } else { ProgressView().frame(maxWidth: .infinity).padding(40) }
+            }
         }
+        .refreshable { await store.refresh(); await store.refreshSlow() }
+        .sheet(isPresented: $adding) { AddTailnetSheet() }
     }
 
     @ViewBuilder private var live: some View {
-        if store.offline != nil {
-            Section {
-                Label("Lost tailmux; retrying", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
-            }
+        if store.offline != nil { Notice(text: "Lost tailmux; retrying") }
+        if store.tailnets.isEmpty {
+            Pane { EmptyNote("No tailnets").accessibilityIdentifier("no-tailnets") }
+        } else {
+            ForEach(store.tailnets) { TailnetCard(t: $0) }
         }
-        Section {
-            if store.tailnets.isEmpty {
-                Text("None yet. Add one in Settings.").foregroundStyle(.secondary)
-                    .accessibilityIdentifier("no-tailnets")
-            }
-            ForEach(store.tailnets) { t in
-                NavigationLink { TailnetDetailView(name: t.name) } label: { TailnetRow(t: t) }
-            }
-        }
-        Section("Exit node") {
-            NavigationLink { ExitNodesView() } label: { ExitRow() }
-        }
-        if !store.series(store.tailnets.first?.name ?? "").isEmpty {
-            Section("Throughput, last two minutes") {
-                if store.tailnets.contains(where: { $0.running && store.series($0.name).contains { $0 > 0 } }) {
-                    ThroughputChart().frame(height: 140)
-                } else {
-                    Text("No traffic").foregroundStyle(.secondary)
-                }
+        ExitRow()
+        if store.tailnets.contains(where: \.running) {
+            HStack(spacing: Theme.gap) {
+                RateTile(title: "Download", symbol: "arrow.down", color: Theme.accent, values: store.total(\.rx))
+                RateTile(title: "Upload", symbol: "arrow.up", color: Theme.green, values: store.total(\.tx))
             }
         }
     }
 }
 
-struct TailnetRow: View {
+extension TailnetStatus {
+    /// Its state in a few words.
+    var detail: String {
+        if isPaused { return "Paused to save memory" }
+        if !enabled { return "Off" }
+        if needsSignature { return "Needs signing" }
+        if login != nil { return "Logged out" }
+        if let problem { return problem }
+        switch state {
+        case "Running": return "\(online) of \(peers) online"
+        case "NeedsLogin": return "Logged out"
+        case "Starting", "NoState", "", nil: return "Connecting…"
+        case let s?: return s
+        }
+    }
+
+    var login: URL? { authUrl.flatMap { $0.isEmpty ? nil : URL(string: $0) } }
+    var needsAttention: Bool { isPaused || enabled && (needsSignature || login != nil || problem != nil) }
+}
+
+/// A tailnet at a glance: its devices as dots, its traffic as a line.
+struct TailnetCard: View {
+    @Environment(Store.self) private var store
+    @Environment(\.openURL) private var openURL
+    var t: TailnetStatus
+
+    @ScaledMetric(relativeTo: .caption) private var figures = 84.0
+
+    var body: some View {
+        let color = store.color(for: t.name)
+        NavigationLink { TailnetDetailView(name: t.name) } label: {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Dot(color: t.running ? color : Color.primary.opacity(0.2), size: 9)
+                    Text(t.name).font(.subheadline.weight(.semibold)).foregroundStyle(t.enabled ? Theme.fg : Theme.fg2)
+                    if !t.running {
+                        Text(t.detail).font(.caption).foregroundStyle(t.needsAttention ? Theme.orange : Theme.fg2)
+                    }
+                    Spacer(minLength: 60) // the switch or the login button
+                }
+                .lineLimit(1)
+                .frame(minHeight: 28)
+                if t.running { picture(color) }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(t.name), \(t.detail)")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("tailnet-\(t.name)")
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 0) {
+                if t.enabled, let url = t.login {
+                    Button("Log in") { openURL(url) }.buttonStyle(PillButtonStyle(prominent: true))
+                }
+                TailnetSwitch(t: t)
+            }
+            .padding(.trailing, 2)
+        }
+        .background(Theme.pane, in: RoundedRectangle(cornerRadius: Theme.paneRadius, style: .continuous))
+    }
+
+    @ViewBuilder private func picture(_ color: Color) -> some View {
+        let s = store.stats[t.name]
+        HStack(spacing: 12) {
+            DeviceDots(online: t.online, total: t.peers, color: color)
+            (Text("\(t.online)").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.fg)
+                + Text(" of \(t.peers)").font(.caption).foregroundStyle(Theme.fg2))
+                .monospacedDigit()
+                .frame(width: figures, alignment: .trailing)
+        }
+        .frame(minHeight: 20)
+        .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: 12) {
+            Sparkline(values: store.series(t.name), color: color)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text("\(formatRate(s?.rx?.last ?? 0)) ↓")
+                Text("\(formatRate(s?.tx?.last ?? 0)) ↑")
+            }
+            .font(.caption2.monospacedDigit()).foregroundStyle(Theme.fg2)
+            .frame(width: figures, alignment: .trailing)
+        }
+        .frame(minHeight: 28)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+struct TailnetSwitch: View {
     @Environment(Store.self) private var store
     var t: TailnetStatus
 
     var body: some View {
-        HStack(spacing: 12) {
-            Circle().fill(t.running ? store.color(for: t.name) : Color.secondary.opacity(0.3))
-                .frame(width: 10, height: 10)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(t.name).font(.body.weight(.medium))
-                Text(detail).font(.caption).foregroundStyle(t.isPaused || t.needsSignature || t.error != nil ? .orange : .secondary)
-                    .accessibilityIdentifier("state-\(t.name)")
-            }
-            Spacer()
-            if t.running {
-                Text(formatRate(store.rate(t.name))).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            }
-            Toggle("", isOn: Binding(get: { t.enabled }, set: { store.setEnabled(t.name, $0) }))
-                .labelsHidden()
-                .disabled(store.pending.contains(t.name))
-                .accessibilityIdentifier("toggle-\(t.name)")
-        }
-    }
-
-    private var detail: String {
-        if t.isPaused { return "Paused to save memory" }
-        if !t.enabled { return "Off" }
-        if t.needsSignature { return "Needs a Tailnet Lock signature" }
-        if let e = t.error, !e.isEmpty { return e }
-        switch t.state {
-        case "Running": return "\(t.online) of \(t.peers) devices online"
-        case "NeedsLogin": return "Needs login"
-        case let s?: return s
-        case nil: return "Starting"
-        }
+        Toggle(t.name, isOn: Binding(get: { t.enabled }, set: { store.setEnabled(t.name, $0) }))
+            .toggleStyle(BarePillSwitchStyle(tint: store.color(for: t.name)))
+            .disabled(store.pending.contains(t.name))
+            .accessibilityIdentifier("toggle-\(t.name)")
     }
 }
 
 struct TailnetDetailView: View {
     @Environment(Store.self) private var store
     @Environment(\.openURL) private var openURL
+    @Environment(\.dismiss) private var dismiss
     var name: String
+    @State private var confirmRemove = false
+    @State private var confirmLogout = false
 
     var body: some View {
-        let t = store.tailnets.first { $0.name == name }
-        List {
-            if let t {
-                Section {
-                    LabeledContent("State", value: t.isPaused ? "Paused" : t.enabled ? (t.state ?? "Starting") : "Off")
-                    if let s = t.suffix, !s.isEmpty { LabeledContent("MagicDNS", value: s) }
-                    ForEach(t.selfIps ?? [], id: \.self) { ip in
-                        LabeledContent("This device", value: ip).textSelection(.enabled)
+        Page(title: name, pushed: true) {
+            if let t = store.tailnets.first(where: { $0.name == name }) {
+                Pane {
+                    HStack(spacing: 10) {
+                        Dot(color: t.running ? store.color(for: name) : Color.primary.opacity(0.2))
+                        Text(t.detail)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(t.needsAttention ? Theme.orange : Theme.fg)
+                        Spacer()
+                        if let url = t.login {
+                            Button("Log in") { openURL(url) }.buttonStyle(PillButtonStyle(prominent: true))
+                        }
                     }
-                    LabeledContent("Devices", value: "\(t.online) online, \(t.peers) total")
-                    if let s = store.stats[name] {
-                        LabeledContent("Connections", value: "\(s.conns)")
+                    .padding(.leading, 12)
+                    .frame(minHeight: 44)
+                    .overlay(alignment: .trailing) { if t.login == nil { TailnetSwitch(t: t) } }
+                    facts(t)
+                    if t.isPaused {
+                        Text("iOS ends a VPN that uses too much memory. Turning this on can pause another tailnet.")
+                            .font(.caption).foregroundStyle(Theme.fg2)
+                            .padding(.horizontal, 12).padding(.bottom, 4)
                     }
                 }
-                if t.isPaused {
-                    Section {
-                        Button("Turn \(name) on again") { store.setEnabled(name, true) }
-                            .disabled(store.pending.contains(name))
-                    } footer: {
-                        Text("iOS ends a VPN that uses too much memory, so tailmux paused this tailnet to keep the others connected. If memory runs out again, tailmux pauses another one. Turning off a tailnet you don't need makes room.")
-                    }
-                }
-                if store.mode == .phone { PolicySection(name: name) }
-                if let url = t.authUrl.flatMap(URL.init(string:)) {
-                    Section {
-                        Button("Log in to \(name)") { openURL(url) }
-                    } footer: { Text("Opens the login page. tailmux picks up the login by itself.") }
-                }
-                if let lock = t.lock, lock.enabled {
-                    Section("Tailnet Lock") {
-                        LabeledContent("Signed", value: lock.signed ? "Yes" : "No")
-                        if !lock.signed, let cmd = lock.signCommand {
-                            Text("Run this on a signing device:").font(.caption)
-                            Text(cmd).font(.caption.monospaced()).textSelection(.enabled)
+                if let lock = t.lock, lock.enabled, !lock.signed {
+                    Pane("Tailnet Lock") {
+                        Card {
+                            Text("Run this on a signing device.").font(.footnote).foregroundStyle(Theme.fg2).row(minHeight: 36)
+                            if let cmd = lock.signCommand {
+                                Hairline()
+                                Text(cmd).font(.caption.monospaced()).textSelection(.enabled).row()
+                                    .contextMenu { CopyButton(cmd) }
+                            }
                         }
                     }
                 }
                 if let routes = t.routes, !routes.isEmpty {
-                    Section("Subnet routes") {
-                        ForEach(routes, id: \.self) { Text($0).font(.callout.monospaced()) }
+                    Pane("Routes") {
+                        Card {
+                            ForEach(Array(routes.enumerated()), id: \.offset) { i, r in
+                                if i > 0 { Hairline() }
+                                Text(r).font(.footnote.monospaced()).foregroundStyle(Theme.fg).row(minHeight: 36)
+                                    .contextMenu { CopyButton(r) }
+                            }
+                        }
                     }
                 }
-                Section {
-                    Button("Log out and log in again", role: .destructive) {
-                        Task { if let u = await store.logout(name) { openURL(u) } }
+                if store.mode == .phone { PolicySection(name: name) }
+                Pane {
+                    Card {
+                        Button { confirmLogout = true } label: {
+                            Text("Log out").font(.subheadline).foregroundStyle(Theme.red).row()
+                        }
+                        if store.mode == .phone {
+                            Hairline()
+                            Button { confirmRemove = true } label: {
+                                Text("Remove").font(.subheadline).foregroundStyle(Theme.red).row()
+                            }
+                            .accessibilityIdentifier("remove-tailnet")
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
+            } else {
+                EmptyNote("Not available")
             }
         }
-        .navigationTitle(name)
+        .confirmationDialog("Log out of \(name)?", isPresented: $confirmLogout, titleVisibility: .visible) {
+            Button("Log out", role: .destructive) {
+                Task { if let u = await store.logout(name) { openURL(u) } }
+            }
+        } message: {
+            Text("Its login page opens, so you can log in again.")
+        }
+        .confirmationDialog("Remove \(name)?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove", role: .destructive) {
+                Task {
+                    await store.removeTailnet(name)
+                    if !store.tailnets.contains(where: { $0.name == name }) { dismiss() }
+                }
+            }
+        } message: {
+            Text("This iPhone signs out of it.")
+        }
+    }
+
+    private func facts(_ t: TailnetStatus) -> some View {
+        Card {
+            if let s = t.suffix, !s.isEmpty { ValueRow("MagicDNS", s); Hairline() }
+            ForEach(t.selfIps ?? [], id: \.self) { ip in
+                ValueRow(ip.contains(":") ? "IPv6" : "IPv4", ip, mono: true)
+                Hairline()
+            }
+            if let s = store.stats[name] {
+                ValueRow("Connections", "\(s.conns)")
+                Hairline()
+                ValueRow("Transferred", formatBytes(Double(s.rxTotal) + Double(s.txTotal)))
+            }
+        }
     }
 }
 
@@ -183,40 +273,38 @@ struct PolicySection: View {
 
     var body: some View {
         let busy = store.pending.contains(name)
-        Section {
-            Toggle(isOn: Binding(
-                get: { value(.shieldsUp) },
-                set: { if $0 { set(.shieldsUp, true) } else { confirmShieldsDown = true } }
-            )) {
-                Text("Shields Up")
-                Text("Block incoming connections from this tailnet.")
+        Pane(title: "Policies") {
+            if busy { ProgressView().controlSize(.mini) }
+        } content: {
+            Card {
+                policy("Shields Up", "Block incoming connections.", id: "policy-shields", isOn: Binding(
+                    get: { value(.shieldsUp) },
+                    set: { if $0 { set(.shieldsUp, true) } else { confirmShieldsDown = true } }
+                ))
+                .confirmationDialog("Let \(name) connect to this iPhone?", isPresented: $confirmShieldsDown, titleVisibility: .visible) {
+                    Button("Turn off Shields Up", role: .destructive) { set(.shieldsUp, false) }
+                } message: {
+                    Text("Devices its access rules allow will be able to open connections to this iPhone.")
+                }
+                Hairline()
+                policy("Peers only", "Ignore its subnets and DNS settings.", id: "policy-peers",
+                       isOn: Binding(get: { value(.peerOnly) }, set: { set(.peerOnly, $0) }))
+                Hairline()
+                policy("Keep own DNS", "Ignore its \u{201C}Override local DNS\u{201D}. Its own names still work.", id: "policy-dns",
+                       isOn: Binding(get: { value(.noDNSOverride) }, set: { set(.noDNSOverride, $0) }))
+                    .disabled(value(.peerOnly)) // which ignores all its DNS settings
             }
-            .accessibilityIdentifier("policy-shields")
-            .confirmationDialog("Let \(name) connect to this iPhone?", isPresented: $confirmShieldsDown, titleVisibility: .visible) {
-                Button("Turn off Shields Up", role: .destructive) { set(.shieldsUp, false) }
-            } message: {
-                Text("Devices its access rules allow will be able to open connections to this iPhone.")
-            }
-            Toggle(isOn: Binding(get: { value(.peerOnly) }, set: { set(.peerOnly, $0) })) {
-                Text("Peers only")
-                Text("Ignore advertised subnets and DNS settings.")
-            }
-            .accessibilityIdentifier("policy-peers")
-            Toggle(isOn: Binding(get: { value(.noDNSOverride) }, set: { set(.noDNSOverride, $0) })) {
-                Text("Keep own DNS")
-                Text("Ignore this tailnet's \u{201C}Override local DNS\u{201D}. Its own names still work.")
-            }
-            .disabled(value(.peerOnly)) // which ignores all its DNS settings
-            .accessibilityIdentifier("policy-dns")
-        } header: {
-            HStack {
-                Text("Policies")
-                if busy { ProgressView().controlSize(.mini) }
-            }
-        } footer: {
-            Text("Changing a policy reconnects \(name) and drops its open connections. You stay signed in.")
+            Text("A change reconnects \(name) and drops its open connections.")
+                .font(.caption).foregroundStyle(Theme.fg2).padding(.horizontal, 9).padding(.bottom, 4)
         }
         .disabled(busy || store.offline != nil)
+    }
+
+    private func policy(_ title: String, _ why: String, id: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) { SettingLabel(title, why) }
+            .toggleStyle(PillSwitchStyle())
+            .accessibilityIdentifier(id)
+            .row()
     }
 
     private func value(_ key: PolicyKey) -> Bool {
@@ -233,83 +321,57 @@ struct PolicySection: View {
     }
 }
 
-struct ExitRow: View {
-    @Environment(Store.self) private var store
+/// A setting's name and its one line of why.
+struct SettingLabel: View {
+    var title: String
+    var why: String
+
+    init(_ title: String, _ why: String) {
+        self.title = title
+        self.why = why
+    }
 
     var body: some View {
-        if let e = store.exitNode {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(e.displayName)
-                Text(e.error ?? (e.active ? "In use, via \(e.tailnet)" : "Waiting for it to come online"))
-                    .font(.caption).foregroundStyle(e.error == nil && e.active ? Color.secondary : Color.orange)
-            }
-        } else {
-            Text("None").foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.subheadline).foregroundStyle(Theme.fg)
+            Text(why).font(.caption).foregroundStyle(Theme.fg2)
         }
     }
 }
 
-struct ExitNodesView: View {
-    @Environment(Store.self) private var store
-    @State private var query = ""
+// MARK: throughput
 
-    var body: some View {
-        let q = query.lowercased()
-        let shown = q.isEmpty ? store.exitNodes : store.exitNodes.filter {
-            [$0.name, $0.fqdn, $0.tailnet, $0.location?.country ?? "", $0.location?.city ?? ""]
-                .contains { $0.lowercased().contains(q) }
+extension Store {
+    /// All tailnets' last 40 samples added up, newest last.
+    func total(_ key: KeyPath<TailnetStats, [Double]?>) -> [Double] {
+        var sum = [Double](repeating: 0, count: 40)
+        for t in tailnets {
+            let s = (stats[t.name]?[keyPath: key] ?? []).suffix(sum.count)
+            for (i, v) in s.enumerated() { sum[sum.count - s.count + i] += v }
         }
-        List {
-            Button { store.setExitNode(nil) } label: {
-                HStack {
-                    Text("None")
-                    Spacer()
-                    if store.exitNode == nil { Image(systemName: "checkmark") }
-                }
-            }
-            ForEach(Array(Set(shown.map(\.tailnet))).sorted(), id: \.self) { tn in
-                Section(tn) {
-                    ForEach(shown.filter { $0.tailnet == tn }) { n in
-                        Button { store.setExitNode(n) } label: {
-                            HStack {
-                                Text(n.location.map { $0.flag + " " } ?? "") + Text(n.location?.city ?? n.name)
-                                if !n.online { Text("offline").font(.caption).foregroundStyle(.secondary) }
-                                Spacer()
-                                if n.isSelected { Image(systemName: "checkmark") }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        .overlay {
-            if store.exitNodes.isEmpty {
-                ContentUnavailableView("No exit nodes", systemImage: "arrow.up.forward.circle",
-                                       description: Text("No device in your tailnets offers itself as an exit node."))
-            }
-        }
-        .searchable(text: $query, prompt: "Name, country or city")
-        .navigationTitle("Exit node")
+        return sum
     }
 }
 
-struct ThroughputChart: View {
-    @Environment(Store.self) private var store
+struct RateTile: View {
+    var title: String
+    var symbol: String
+    var color: Color
+    var values: [Double]
 
     var body: some View {
-        Chart {
-            ForEach(store.tailnets.filter(\.running)) { t in
-                let s = store.series(t.name)
-                ForEach(Array(s.enumerated()), id: \.offset) { i, v in
-                    AreaMark(x: .value("Seconds", i - s.count), y: .value("Bytes/s", v), stacking: .standard)
-                        .foregroundStyle(by: .value("Tailnet", t.name))
-                        .interpolationMethod(.monotone)
-                }
-            }
+        VStack(alignment: .leading, spacing: 3) {
+            Label(title, systemImage: symbol).font(.caption.weight(.medium)).foregroundStyle(Theme.fg2)
+            Text(formatRate(values.last ?? 0))
+                .font(.headline.monospacedDigit()).foregroundStyle(color)
         }
-        .chartForegroundStyleScale(domain: store.tailnets.map(\.name), range: store.tailnets.indices.map { tailnetColors[$0 % tailnetColors.count] })
-        .chartYAxis { AxisMarks { v in AxisValueLabel { Text(formatRate(v.as(Double.self) ?? 0)) } } }
-        .chartXAxis(.hidden)
-        .chartXScale(domain: -120 ... 0) // or a new tailnet's few seconds would fill the chart
+        .padding(.horizontal, 14)
+        .padding(.top, 10)
+        .padding(.bottom, 26)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(alignment: .bottom) { Sparkline(values: values, color: color, filled: true).frame(height: 22) }
+        .background(Theme.pane)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.paneRadius, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
