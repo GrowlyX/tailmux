@@ -38,6 +38,9 @@ targets:
       path: Tailmux/Info.plist
       properties:
         CFBundleDisplayName: tailmux
+        # XcodeGen writes 1.0 (1) unless told to use the build settings.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         TailmuxAppGroup: $(TAILMUX_APP_GROUP)
         UILaunchScreen:
           UIColorName: LaunchBackground
@@ -82,6 +85,9 @@ targets:
       path: TailmuxTunnel/Info.plist
       properties:
         CFBundleDisplayName: tailmux
+        # XcodeGen writes 1.0 (1) unless told to use the build settings.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         TailmuxAppGroup: $(TAILMUX_APP_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.networkextension.packet-tunnel
@@ -110,6 +116,7 @@ targets:
       - Shared/Shared.swift
       - Shared/Credentials.swift
       - Shared/DemandRules.swift
+      - Shared/PrivacyInfo.xcprivacy
     dependencies:
       - sdk: NetworkExtension.framework
       - sdk: Security.framework
@@ -119,6 +126,9 @@ targets:
       path: TailmuxWidgets/Info.plist
       properties:
         CFBundleDisplayName: tailmux
+        # XcodeGen writes 1.0 (1) unless told to use the build settings.
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         TailmuxAppGroup: $(TAILMUX_APP_GROUP)
         TailmuxBundleID: $(TAILMUX_BUNDLE_ID)
         NSExtension:

@@ -452,11 +452,9 @@ jobs:
       - name: Go core
         run: scripts/build-core.sh
       - run: xcodegen generate
+      # The archive a release uploads, without the signature.
       - name: app for iPhone
-        run: >-
-          xcodebuild -project Tailmux.xcodeproj -scheme Tailmux -derivedDataPath build
-          -destination "generic/platform=iOS"
-          CODE_SIGNING_ALLOWED=NO build -quiet
+        run: scripts/archive.sh --check
       # arm64 only, like the core.
       - name: app and UI tests for the simulator
         run: >-

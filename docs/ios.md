@@ -253,6 +253,27 @@ bar app. `scripts/render-icon.swift` draws the app icon.
 
 What Apple's reviewers need is in [App Review](app-review.md).
 
+### Uploading to TestFlight and the App Store
+
+`ios/scripts/archive.sh` builds the core and the Release app, and checks the
+archive before anything leaves the Mac:
+
+```sh
+ios/scripts/archive.sh --check                  # unsigned, needs no team
+VERSION=0.1.0 ios/scripts/archive.sh            # signed, to ios/build/export
+VERSION=0.1.0 ios/scripts/archive.sh --upload   # signed, to App Store Connect
+```
+
+The last two need the team in `Signing.local.xcconfig` and an account in Xcode,
+or an App Store Connect API key in `ASC_KEY_PATH`, `ASC_KEY_ID` and
+`ASC_ISSUER_ID`. The app's record has to exist in App Store Connect first.
+
+App Store Connect refuses a build number it has seen for the same version, so
+each archive is numbered with the time in UTC. `BUILD_NUMBER` sets another.
+
+Apple only takes VPN apps from a team enrolled as an organization. A bundle ID
+can't change after the first upload, so settle it before then.
+
 ## End-to-end tests
 
 `ios/scripts/e2e.sh` runs the UI tests on a simulator against the
