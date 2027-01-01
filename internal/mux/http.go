@@ -29,6 +29,7 @@ func (m *Mux) HTTPHandler(socksAddr string) http.Handler {
 	api.HandleFunc("GET /config", m.serveConfig)
 	api.HandleFunc("POST /tailnets", m.serveAddTailnet)
 	api.HandleFunc("DELETE /tailnets/{name}", m.serveRemoveTailnet)
+	api.HandleFunc("PATCH /tailnets/{name}", m.serveSetPolicy)
 	api.HandleFunc("PUT /settings", m.serveSettings)
 	api.HandleFunc("POST /restart", m.serveRestart)
 	api.HandleFunc("GET /logs", m.serveLogs)
