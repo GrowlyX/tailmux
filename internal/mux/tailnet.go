@@ -144,6 +144,11 @@ func (t *Tailnet) start(ctx context.Context) error {
 		return fmt.Errorf("%s: %w", t.cfg.Name, err)
 	}
 	t.started = true
+	if t.cfg.ShieldsUp {
+		if err := blockPeerAPI(t.srv); err != nil {
+			return fmt.Errorf("%s: %w", t.cfg.Name, err)
+		}
+	}
 	lc, err := t.srv.LocalClient()
 	if err != nil {
 		return err
@@ -406,7 +411,7 @@ func (t *Tailnet) refreshLocked(ctx context.Context, readPeers bool) bool {
 	if snap.Running && !t.cfg.PeerOnly {
 		if dc, err := t.lc.DNSConfig(ctx); err == nil && dc != nil {
 			dnsOK = true
-			snap.OverrideDNS = len(dc.Resolvers) > 0
+			snap.OverrideDNS = len(dc.Resolvers) > 0 && !t.cfg.NoDNSOverride
 			for _, r := range dc.Resolvers {
 				if ap, ok := r.IPPort(); ok {
 					splitRes[globalResolvers] = append(splitRes[globalResolvers], ap)
@@ -484,10 +489,15 @@ func (t *Tailnet) peer(ps *peerStatus) Peer {
 		Online: ps.Online,
 		ID:     ps.ID,
 		Exit:   ps.ExitNodeOption,
+		OS:     ps.OS,
 	}
 	p.Name, _, _ = strings.Cut(p.FQDN, ".")
 	if p.Name == "" {
 		p.Name = strings.ToLower(ps.HostName)
+	}
+	// Mullvad's nodes don't report presence, and there are hundreds.
+	if !p.Online && !p.IsMullvad() {
+		p.LastSeen = ps.LastSeen
 	}
 	if l := ps.Location; l != nil {
 		p.Location = Location{Country: l.Country, CountryCode: l.CountryCode, City: l.City, CityCode: l.CityCode, Priority: l.Priority}
@@ -612,7 +622,8 @@ func snapEqual(a, b Snapshot) bool {
 
 func peerEqual(a, b Peer) bool {
 	return a.Name == b.Name && a.FQDN == b.FQDN && a.Online == b.Online && a.ID == b.ID && a.Exit == b.Exit &&
-		a.Location == b.Location && slices.Equal(a.IPs, b.IPs) && slices.Equal(a.Routes, b.Routes)
+		a.OS == b.OS && a.LastSeen.Equal(b.LastSeen) && a.Location == b.Location &&
+		slices.Equal(a.IPs, b.IPs) && slices.Equal(a.Routes, b.Routes)
 }
 
 // errStopsTailnet reports whether an IPN ErrMessage in n comes with the

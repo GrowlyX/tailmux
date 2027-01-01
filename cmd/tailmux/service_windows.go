@@ -113,7 +113,7 @@ func serviceInstall() error {
 		}
 	}
 	home, _ := os.UserHomeDir()
-	if err := seedSystemConfig(systemConfigPath(), filepath.Join(home, ".config", "tailmux", "config.json")); err != nil {
+	if err := seedSystemConfig(systemConfigPath(), systemStateDir(), home); err != nil {
 		return err
 	}
 	os.MkdirAll(systemStateDir(), 0o700)
@@ -200,6 +200,21 @@ func serviceUninstall() error {
 	}
 	fmt.Printf("service removed; %s is kept\n", filepath.Dir(systemConfigPath()))
 	return nil
+}
+
+// serviceInstalled asks for no more access than any user has, unlike mgr.
+func serviceInstalled() bool {
+	m, err := windows.OpenSCManager(nil, nil, windows.SC_MANAGER_CONNECT)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseServiceHandle(m)
+	s, err := windows.OpenService(m, windows.StringToUTF16Ptr(serviceName), windows.SERVICE_QUERY_STATUS)
+	if err != nil {
+		return false
+	}
+	windows.CloseServiceHandle(s)
+	return true
 }
 
 func serviceStatus() error {

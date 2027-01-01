@@ -289,6 +289,10 @@ struct PolicySection: View {
                 Hairline()
                 policy("Peers only", "Ignore its subnets and DNS settings.", id: "policy-peers",
                        isOn: Binding(get: { value(.peerOnly) }, set: { set(.peerOnly, $0) }))
+                Hairline()
+                policy("Keep own DNS", "Ignore its \u{201C}Override local DNS\u{201D}. Its own names still work.", id: "policy-dns",
+                       isOn: Binding(get: { value(.noDNSOverride) }, set: { set(.noDNSOverride, $0) }))
+                    .disabled(value(.peerOnly)) // which ignores all its DNS settings
             }
             Text("A change reconnects \(name) and drops its open connections.")
                 .font(.caption).foregroundStyle(Theme.fg2).padding(.horizontal, 9).padding(.bottom, 4)

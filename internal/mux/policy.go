@@ -17,6 +17,8 @@ import (
 type Policy struct {
 	ShieldsUp *bool `json:"shields_up,omitempty"`
 	PeerOnly  *bool `json:"peer_only,omitempty"`
+	// NoDNSOverride ignores the tailnet's "Override local DNS".
+	NoDNSOverride *bool `json:"no_dns_override,omitempty"`
 }
 
 func (p Policy) apply(c *TailnetConfig) {
@@ -25,6 +27,9 @@ func (p Policy) apply(c *TailnetConfig) {
 	}
 	if p.PeerOnly != nil {
 		c.PeerOnly = *p.PeerOnly
+	}
+	if p.NoDNSOverride != nil {
+		c.NoDNSOverride = *p.NoDNSOverride
 	}
 }
 
@@ -60,7 +65,7 @@ func (m *Mux) SetPolicy(name string, p Policy) (*Tailnet, error) {
 	// Save even when the node has the policy already: an earlier save may
 	// have failed.
 	next := old
-	if cfg.ShieldsUp != old.cfg.ShieldsUp || cfg.PeerOnly != old.cfg.PeerOnly {
+	if cfg.ShieldsUp != old.cfg.ShieldsUp || cfg.PeerOnly != old.cfg.PeerOnly || cfg.NoDNSOverride != old.cfg.NoDNSOverride {
 		if cfg.Ephemeral {
 			return nil, errEphemeral
 		}
@@ -156,6 +161,9 @@ func (t *Tailnet) carryClaims(old *Tailnet) {
 	}
 	t.snap = old.snap
 	t.snap.Running, t.snap.Reconnecting, t.snap.PeerOnly = false, true, t.cfg.PeerOnly
+	if t.cfg.NoDNSOverride {
+		t.snap.OverrideDNS = false
+	}
 	if !t.cfg.PeerOnly {
 		t.splitRes, t.extraRecs = old.splitRes, old.extraRecs
 		return

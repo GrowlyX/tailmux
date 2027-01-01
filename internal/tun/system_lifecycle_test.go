@@ -42,7 +42,7 @@ func (o *recordingOS) setDNS(string, []string, []string, netip.Addr) (bool, erro
 	return true, nil
 }
 func (o *recordingOS) dnsIntact(string, []string, []string) bool { return !o.lostDNS }
-func (o *recordingOS) setExit(string, bool) error                { return nil }
+func (o *recordingOS) setExit(string, bool) (bool, error)        { return true, nil }
 func (o *recordingOS) flushDNS()                                 { o.flushes++ }
 func (o *recordingOS) close(string) error {
 	o.calls = append(o.calls, "close")
@@ -257,10 +257,10 @@ func TestStatusDoesNotWaitForRouteWork(t *testing.T) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	done := make(chan systemState, 1)
-	go func() { done <- systemState{s.Interface(), s.DNSActive(), s.ExitActive()} }()
+	go func() { done <- systemState{s.Interface(), s.DNSActive(), s.ExitActive(), s.ExitIPv6()} }()
 	select {
 	case got := <-done:
-		if want := (systemState{s.ifname, true, true}); got != want {
+		if want := (systemState{s.ifname, true, true, false}); got != want {
 			t.Fatalf("status = %+v, want %+v", got, want)
 		}
 	case <-time.After(time.Second):

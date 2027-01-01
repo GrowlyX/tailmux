@@ -54,6 +54,12 @@ func TestDetect(t *testing.T) {
 	if m, brew := Detect(exe); m != MethodBrew || brew != filepath.Join(prefix, "bin", "brew") {
 		t.Errorf("brew: %v %q", m, brew)
 	}
+	if m, _ := Detect(ServiceBinary); m != MethodApp {
+		t.Errorf("the app's service: %s", m)
+	}
+	if m, _ := Detect("/Applications/tailmux.app/Contents/MacOS/tailmux"); m != MethodApp {
+		t.Errorf("app bundle: %v", m)
+	}
 	if m, _ := Detect("/usr/local/bin/tailmux"); m != MethodBinary {
 		t.Errorf("binary: %v", m)
 	}

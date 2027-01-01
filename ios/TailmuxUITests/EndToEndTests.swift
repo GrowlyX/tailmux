@@ -71,6 +71,12 @@ final class EndToEndTests: XCTestCase {
         XCTAssertEqual(peers.value as? String, "0")
         flip(peers)
         XCTAssertTrue(wait(peers, value: "1"))
+        let dns = app.switches["policy-dns"]
+        XCTAssertFalse(dns.isEnabled, "peers only already ignores the tailnet's DNS")
+        flip(peers)
+        XCTAssertTrue(wait(peers, value: "0"))
+        flip(dns)
+        XCTAssertTrue(wait(dns, value: "1"))
         flip(shields)
         app.buttons["Turn off Shields Up"].tap()
         XCTAssertTrue(wait(shields, value: "0"))
@@ -118,6 +124,7 @@ final class EndToEndTests: XCTestCase {
     func testOnMyMac() {
         app.launch()
         tap("get-started")
+        tap("data-use-continue")
         tap("mode-mac")
         type("mac-address", env["MAC_API"] ?? "127.0.0.1:21056")
         XCTAssertTrue(element("mac-found").waitForExistence(timeout: 20), "finds the Mac's tailnets")
@@ -160,6 +167,7 @@ final class EndToEndTests: XCTestCase {
         app.launch()
 
         tap("get-started")
+        tap("data-use-continue")
         tap("mode-phone")
 
         // The first tailnet: alpha, on the lab's control server.

@@ -29,13 +29,12 @@ Windows, and Linux. You can mix Tailscale and Headscale networks.
 
 ## Quick start
 
-On macOS, install with Homebrew and sign in to each tailnet. For system-wide
-access, enable TUN mode in setup and start the service as root.
+On macOS, install the app with Homebrew, or download the `.dmg` from
+[Releases](https://github.com/GrowlyX/tailmux/releases/latest). Open tailmux,
+click **Start tailmux**, and add your tailnets.
 
 ```sh
-brew install growlyx/tap/tailmux
-tailmux setup
-sudo brew services start tailmux
+brew install --cask growlyx/tap/tailmux-app
 ```
 
 For [Windows](docs/install.md#windows) and [Linux](docs/install.md#linux),
@@ -57,7 +56,7 @@ and choose **Install service** in the app.
 
 ## Docs
 
-- [Install](docs/install.md): macOS (Homebrew), Windows, Linux (`.deb`, `.rpm`, AppImage, Alpine, Arch, or from source), service modes
+- [Install](docs/install.md): macOS (`.dmg`, Homebrew), Windows, Linux (`.deb`, `.rpm`, AppImage, Alpine, Arch, or from source), service modes
 - [Setup and config](docs/setup.md): the `tailmux setup` TUI and every config key
 - [Routing](docs/routing.md): how tailmux picks a tailnet, and what happens on conflicts
 - [TUN mode](docs/tun.md): proxy-free, for every app
@@ -67,6 +66,7 @@ and choose **Install service** in the app.
 - [Menu bar app](docs/menubar.md): macOS panel and window, local API
 - [Desktop app](docs/desktop.md): the same for Windows and Linux
 - [iOS app](docs/ios.md): tailmux on iPhone and iPad, as a VPN or as a remote for your Mac
+- [iOS privacy policy](docs/privacy.md): what the iPhone app sends, and to whom
 - [Testing on an iPhone](docs/ios-device-test.md): memory and reliability on a real device
 - [App Review](docs/app-review.md): what Apple's reviewers need to test the iOS app
 - [Updates](docs/updates.md): automatic, and how to turn that off

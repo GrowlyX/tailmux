@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+	"time"
 
 	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
@@ -31,6 +32,8 @@ type peerStatus struct {
 	TailscaleIPs   []netip.Addr
 	PrimaryRoutes  []netip.Prefix
 	Online         bool
+	OS             string
+	LastSeen       time.Time
 	ExitNodeOption bool
 	Location       *tailcfg.Location
 }

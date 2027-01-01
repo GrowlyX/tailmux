@@ -224,6 +224,9 @@ type PeerInfo struct {
 	IPs     []string `json:"ips"`
 	Online  bool     `json:"online"`
 	Routes  []string `json:"routes,omitempty"`
+	OS      string   `json:"os,omitempty"`
+	// LastSeen is a Unix time, set only for offline devices.
+	LastSeen int64 `json:"last_seen,omitempty"`
 }
 
 // Peers lists every device in every running tailnet. It is never nil:
@@ -235,7 +238,10 @@ func (m *Mux) Peers() []PeerInfo {
 			if p.IsMullvad() {
 				continue
 			}
-			pi := PeerInfo{Tailnet: s.Name, Name: p.Name, Alias: p.Name + "." + s.Name, FQDN: p.FQDN, Online: p.Online}
+			pi := PeerInfo{Tailnet: s.Name, Name: p.Name, Alias: p.Name + "." + s.Name, FQDN: p.FQDN, Online: p.Online, OS: p.OS}
+			if !p.LastSeen.IsZero() {
+				pi.LastSeen = p.LastSeen.Unix()
+			}
 			for _, ip := range p.IPs {
 				pi.IPs = append(pi.IPs, ip.String())
 			}

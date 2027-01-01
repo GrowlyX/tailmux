@@ -22,14 +22,16 @@ type Settings struct {
 	DNS           netip.Addr     `json:"dns"`
 	Gateway       netip.Addr     `json:"gateway"`    // the device's own address
 	FakeRange     netip.Prefix   `json:"fake_range"` // where names resolve to
-	Exit          bool           `json:"exit"`       // route everything (an exit node is in use)
+	Exit          bool           `json:"exit"`       // route everything, IPv6 included (an exit node is in use)
 	MTU           int            `json:"mtu"`
 }
 
 // StartOn runs tailmux on a device that already exists and that someone
 // else configures, such as an iOS packet tunnel. Instead of changing
 // routes and resolvers, it calls apply with the complete settings each
-// time they change. If the device dies, it isn't replaced.
+// time they change. apply must route IPv6 as well as IPv4 when Exit is
+// set: DNS answers keep their IPv6 addresses, which would otherwise
+// leave directly. If the device dies, it isn't replaced.
 func StartOn(ctx context.Context, m *mux.Mux, cfg *mux.Config, dev wgtun.Device, apply func(Settings)) (*System, error) {
 	ext := &externalOS{apply: apply, routes: map[netip.Prefix]bool{}, mtu: cfg.TUN.MTU}
 	given := dev
@@ -145,12 +147,15 @@ func (e *externalOS) setDNS(_ string, domains, search []string, server netip.Add
 func (e *externalOS) dnsIntact(string, []string, []string) bool { return true }
 func (e *externalOS) flushDNS()                                 {}
 
-func (e *externalOS) setExit(_ string, on bool) error {
+// setExit reports IPv6 as carried whenever the exit node is on: apply
+// installs both default routes or, if it can't, ends the tunnel. There
+// is no state where only IPv4 goes in.
+func (e *externalOS) setExit(_ string, on bool) (bool, error) {
 	e.mu.Lock()
 	e.exit = on
 	e.mu.Unlock()
 	e.changed()
-	return nil
+	return on, nil
 }
 
 func (e *externalOS) close(string) error {

@@ -4,14 +4,15 @@ struct OnboardingView: View {
     @Environment(Store.self) private var store
     @Environment(Phone.self) private var phone
 
-    enum Step: Hashable { case welcome, mode, firstTailnet, vpn, signIn, mac }
+    enum Step: Hashable { case welcome, dataUse, mode, firstTailnet, vpn, signIn, mac }
     @State private var step: Step = .welcome
     @State private var back: [Step] = []
 
     var body: some View {
         ZStack {
             switch step {
-            case .welcome: WelcomeStep { go(.mode) }
+            case .welcome: WelcomeStep { go(.dataUse) }
+            case .dataUse: DataUseStep { go(.mode) }
             case .mode: ModeStep { m in go(m == .phone ? .firstTailnet : .mac) }
             case .firstTailnet: FirstTailnetStep { go(.vpn) }
             case .vpn: VPNStep { go(.signIn) }
@@ -122,6 +123,20 @@ private struct WelcomeStep: View {
         }
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity)
+    }
+}
+
+// MARK: data use
+
+private struct DataUseStep: View {
+    var next: () -> Void
+
+    var body: some View {
+        StepPage(title: "Your data") {
+            DataUsePoints()
+        } footer: {
+            PrimaryButton(title: "Continue", id: "data-use-continue", action: next)
+        }
     }
 }
 

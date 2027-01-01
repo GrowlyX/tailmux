@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/tailcfg"
@@ -20,12 +21,13 @@ func TestReadStatus(t *testing.T) {
 	routes := views.SliceOf([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/24"), netip.MustParsePrefix("0.0.0.0/0")})
 	want := map[string]peerStatus{
 		"db": {
-			ID: "n1", HostName: "DB", DNSName: "db.tail1234.ts.net.", Online: true,
+			ID: "n1", HostName: "DB", DNSName: "db.tail1234.ts.net.", Online: true, OS: "linux",
 			TailscaleIPs:  []netip.Addr{netip.MustParseAddr("100.64.0.2"), netip.MustParseAddr("fd7a:115c:a1e0::2")},
 			PrimaryRoutes: routes.AsSlice(),
 		},
 		"exit": {
 			ID: "n2", HostName: "exit", DNSName: "exit.mullvad.ts.net.", ExitNodeOption: true,
+			OS: "freebsd", LastSeen: time.Date(2026, 12, 31, 10, 0, 0, 0, time.UTC),
 			TailscaleIPs: []netip.Addr{netip.MustParseAddr("100.64.0.3")},
 			Location:     &tailcfg.Location{Country: "Sweden", CountryCode: "SE", City: "Malmö", CityCode: "MMA", Priority: 7},
 		},
@@ -47,7 +49,7 @@ func TestReadStatus(t *testing.T) {
 		ps := &ipnstate.PeerStatus{
 			ID: tailcfg.StableNodeID(p.ID), HostName: p.HostName, DNSName: p.DNSName, Online: p.Online,
 			TailscaleIPs: p.TailscaleIPs, ExitNodeOption: p.ExitNodeOption, Location: p.Location,
-			OS: "linux", Addrs: []string{"192.0.2.1:41641"}, CapMap: tailcfg.NodeCapMap{"cap": nil},
+			OS: p.OS, LastSeen: p.LastSeen, Addrs: []string{"192.0.2.1:41641"}, CapMap: tailcfg.NodeCapMap{"cap": nil},
 		}
 		if p.PrimaryRoutes != nil {
 			ps.PrimaryRoutes = &routes

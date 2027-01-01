@@ -19,6 +19,17 @@ struct SettingsView: View {
             }
             Pane {
                 Card {
+                    NavigationLink { DataUseView() } label: {
+                        HStack {
+                            Text("Data use").font(.subheadline).foregroundStyle(Theme.fg)
+                            Spacer()
+                            Chevron()
+                        }
+                        .row()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("data-use")
+                    Hairline()
                     Button { confirmReset = true } label: {
                         Text("Set up again").font(.subheadline).foregroundStyle(Theme.red).row()
                     }

@@ -35,6 +35,8 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         guard PhoneConfig.exists else {
             throw tunnelError("Add a tailnet in the tailmux app first.")
         }
+        LogUploads.watch()
+        LogUploads.apply()
         try PhoneConfig.migrate()
         // The utun only exists once settings are set. Start with just the
         // fake range; tailmux sends the full set as it learns routes.
@@ -248,6 +250,7 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
             }
         }
         if t.exit {
+            // Both families: tun.StartOn counts on IPv6 going in too.
             v4.append(.default())
             v6.append(.default())
         }

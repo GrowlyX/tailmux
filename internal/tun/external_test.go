@@ -70,6 +70,10 @@ func TestStartOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	ip, rc := dnsQuery(t, c, "web.bravo.")
+	// Names nobody claims come here while the OS applies new settings.
+	if _, rc := dnsQuery(t, c, "example.com."); rc != dnsmessage.RCodeServerFailure {
+		t.Errorf("example.com: %v, want an answer worth retrying", rc)
+	}
 	c.Close()
 	if rc != dnsmessage.RCodeSuccess || !s.FakeRange.Contains(ip) {
 		t.Fatalf("web.bravo: %v %v", ip, rc)
@@ -124,4 +128,45 @@ func TestExternalCloseDrainsSettings(t *testing.T) {
 	if e.timer != nil {
 		t.Fatal("timer rearmed after close")
 	}
+}
+
+// The packet tunnel routes both families while an exit node is on, so
+// DNS answers must keep IPv6 addresses then, and Settings must ask for it.
+func TestExternalExitCarriesIPv6(t *testing.T) {
+	cfg := &mux.Config{StateDir: t.TempDir(), Tailnets: []mux.TailnetConfig{{Name: "lab"}},
+		ExitNode: &mux.ExitNodeConfig{Tailnet: "lab", Node: "gw"}}
+	if err := cfg.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	m := mux.New(cfg, mux.Options{MemStore: true})
+	defer m.Close()
+	got := make(chan Settings, 16)
+	s, err := StartOn(t.Context(), m, cfg, tuntest.NewChannelTUN().TUN(), func(s Settings) { got <- s })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	check := func(on bool) {
+		t.Helper()
+		timeout := time.After(5 * time.Second)
+		for {
+			select {
+			case st := <-got:
+				if st.Exit != on {
+					continue
+				}
+			case <-timeout:
+				t.Fatalf("no settings with exit %v", on)
+			}
+			break
+		}
+		if s.ExitActive() != on || s.ExitIPv6() != on || s.exitLeaksIPv6() {
+			t.Errorf("exit %v: active %v, IPv6 %v, leaks %v", on, s.ExitActive(), s.ExitIPv6(), s.exitLeaksIPv6())
+		}
+	}
+	check(true)
+	if _, err := m.SetExitNode(t.Context(), "", ""); err != nil {
+		t.Fatal(err)
+	}
+	check(false)
 }
