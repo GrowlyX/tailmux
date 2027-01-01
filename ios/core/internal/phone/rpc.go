@@ -49,6 +49,14 @@ func Dispatch(ctx context.Context, m *mux.Mux, msg []byte) reply {
 	if r.Method == "POST" && r.Path == "fetch" {
 		return fetch(ctx, m, r.Host)
 	}
+	if r.Method == "GET" && r.Path == "memory" {
+		m, ok := ReadMemory()
+		if !ok {
+			return reply{501, []byte("Not available here")}
+		}
+		b, _ := json.Marshal(m)
+		return reply{200, b}
+	}
 	if !allowed.MatchString(r.Method+" "+r.Path) || strings.Contains(r.Method, " ") {
 		return reply{403, []byte("Unsupported operation")}
 	}
