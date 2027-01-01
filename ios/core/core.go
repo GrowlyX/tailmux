@@ -138,7 +138,7 @@ var openTunnel = func(fd int) (wgtun.Device, error) {
 }
 
 func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err error) {
-	cfg, err := mux.LoadConfig(path)
+	cfg, err := phone.LoadConfig(path)
 	if err != nil {
 		return nil, err
 	}
@@ -212,6 +212,14 @@ func (i *instance) stop() {
 	if i.m != nil {
 		i.m.Close()
 	}
+}
+
+// TailmuxDisableLogUploads keeps the Tailscale nodes' logs off Tailscale's
+// servers. It lasts for the process.
+//
+//export TailmuxDisableLogUploads
+func TailmuxDisableLogUploads() {
+	mux.DisableLogUploads("log uploads are off. Turn on Settings > Data use > Send logs to Tailscale, then restart tailmux.")
 }
 
 //export TailmuxRepair

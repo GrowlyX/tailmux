@@ -71,5 +71,5 @@ The app uses the daemon's local HTTP API (the `http` address, default `127.0.0.1
 | `POST /update` | Install the latest release now; progress shows in `/status` |
 | `POST /tailnets/{name}/enable`, `/disable` | Requires an `X-Tailmux` header, which blocks cross-site requests |
 | `/tailnets/{name}/localapi/...` | That tailnet's own LocalAPI, for [`tailmux cli`](cli.md). Requires `X-Tailmux` |
-| `PATCH /tailnets/{name}` | `{"shields_up":true,"peer_only":false}`: changes those policies now and saves them; the tailnet reconnects on the same login. An `ephemeral` tailnet answers 409: stopping it signs it out. Requires `X-Tailmux` |
+| `PATCH /tailnets/{name}` | `{"shields_up":true,"peer_only":false,"no_dns_override":true}`, all optional: changes those policies now and saves them; the tailnet reconnects on the same login. An `ephemeral` tailnet answers 409: stopping it signs it out. Requires `X-Tailmux` |
 | `POST /tailnets/{name}/logout` | Signs this device out of the tailnet and starts a new login; the reply carries `auth_url` when there is one. Requires `X-Tailmux` |

@@ -53,6 +53,10 @@ struct TailnetsView: View {
             }
         }
         Section {
+            if store.tailnets.isEmpty {
+                Text("None yet. Add one in Settings.").foregroundStyle(.secondary)
+                    .accessibilityIdentifier("no-tailnets")
+            }
             ForEach(store.tailnets) { t in
                 NavigationLink { TailnetDetailView(name: t.name) } label: { TailnetRow(t: t) }
             }
@@ -198,6 +202,12 @@ struct PolicySection: View {
                 Text("Ignore advertised subnets and DNS settings.")
             }
             .accessibilityIdentifier("policy-peers")
+            Toggle(isOn: Binding(get: { value(.noDNSOverride) }, set: { set(.noDNSOverride, $0) })) {
+                Text("Keep own DNS")
+                Text("Ignore this tailnet's \u{201C}Override local DNS\u{201D}. Its own names still work.")
+            }
+            .disabled(value(.peerOnly)) // which ignores all its DNS settings
+            .accessibilityIdentifier("policy-dns")
         } header: {
             HStack {
                 Text("Policies")
