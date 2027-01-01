@@ -135,6 +135,9 @@ func (m *Mux) RemoveTailnet(name string) error {
 		}
 	})
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if err := m.startIfOff(t); err != nil {
+		t.logf("starting it to log out: %v", err)
+	}
 	if t.lc != nil {
 		if err := t.lc.Logout(ctx); err != nil {
 			t.logf("log out: %v", err) // the login goes with the directory anyway
@@ -158,6 +161,9 @@ func (m *Mux) Logout(ctx context.Context, name string) error {
 	t := m.get(name)
 	if t == nil {
 		return os.ErrNotExist
+	}
+	if err := m.startIfOff(t); err != nil {
+		return err
 	}
 	return t.logout(ctx)
 }

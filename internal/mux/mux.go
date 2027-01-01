@@ -32,6 +32,7 @@ type Mux struct {
 	ctx      context.Context // set by Start; tailnets added later start with it
 	router   atomic.Pointer[Router]
 	exitCfg  atomic.Pointer[ExitNodeConfig]
+	policyMu sync.Mutex // one SetPolicy at a time
 
 	exitConns exitConns
 
