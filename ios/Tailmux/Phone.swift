@@ -35,6 +35,9 @@ final class Phone {
     }
     /// iOS sends everything into the VPN, or nowhere.
     private(set) var blocking = false
+    /// What setBlocking was asked for last. A call that had to wait for
+    /// another one gives up when this has changed since.
+    private var wantsBlocking = false
     static let killSwitchKey = "killSwitch"
 
     private var manager: NETunnelProviderManager?
@@ -176,8 +179,9 @@ final class Phone {
     /// connects, or after iOS ended it. iOS reads this when the VPN starts, so
     /// a running one starts again.
     func setBlocking(_ on: Bool) async {
-        for _ in 0..<150 where savingRules { try? await Task.sleep(for: .milliseconds(100)) }
-        guard let manager, !savingRules, let proto = manager.protocolConfiguration, proto.includeAllNetworks != on else { return }
+        wantsBlocking = on
+        for _ in 0..<300 where savingRules { try? await Task.sleep(for: .milliseconds(100)) }
+        guard wantsBlocking == on, let manager, !savingRules, let proto = manager.protocolConfiguration, proto.includeAllNetworks != on else { return }
         savingRules = true
         defer { savingRules = false }
         // Leaving the app now must not leave this half done.

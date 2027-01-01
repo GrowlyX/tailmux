@@ -48,9 +48,10 @@ struct RootView: View {
     @Environment(Phone.self) private var phone
 
     /// Whether the kill switch should block now. Nil while tailmux doesn't
-    /// say if an exit node is on. Without one, it would cut off the internet.
+    /// say if an exit node is on, or while that changes. Without one, it would
+    /// cut off the internet.
     private var shouldBlock: Bool? {
-        guard store.mode == .phone, store.offline == nil, store.status != nil else { return nil }
+        guard store.mode == .phone, store.offline == nil, store.status != nil, store.exitNodeChanges == 0 else { return nil }
         return phone.killSwitch && store.exitNode != nil
     }
 
