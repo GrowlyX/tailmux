@@ -184,6 +184,10 @@ final class Phone {
         let time = UIApplication.shared.beginBackgroundTask()
         defer { UIApplication.shared.endBackgroundTask(time) }
         vpnError = nil
+        // iOS may stop a running VPN by itself when this changes. And a VPN
+        // that a hostname started still counts as turned off by you.
+        let restarts = vpnOn
+        if restarts { VPNSwitch.paused = false }
         do {
             proto.includeAllNetworks = on
             proto.excludeLocalNetworks = true // printers, AirPlay
@@ -197,9 +201,9 @@ final class Phone {
             return
         }
         watch()
-        guard vpnOn else { return }
+        guard restarts else { return }
         manager.connection.stopVPNTunnel()
-        for _ in 0..<50 where manager.connection.status != .disconnected { try? await Task.sleep(for: .milliseconds(200)) }
+        for _ in 0..<100 where manager.connection.status != .disconnected { try? await Task.sleep(for: .milliseconds(200)) }
         // On Demand may have started it already, and a widget may have turned it off.
         guard manager.connection.status == .disconnected, !VPNSwitch.paused else { return }
         do { try manager.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)]) } catch { vpnError = Self.describe(error) }

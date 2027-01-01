@@ -56,7 +56,7 @@ struct ExitNodesView: View {
                 Pane {
                     grid {
                         if !searching {
-                            ExitTile(title: "Direct", selected: store.exitNode == nil) {
+                            ExitTile(title: "Direct", selected: store.exitNode == nil && !store.exitNodes.contains(where: \.isSelected)) {
                                 Image(systemName: "arrow.right").font(.subheadline.weight(.medium))
                             } action: { store.setExitNode(nil) }
                         }
