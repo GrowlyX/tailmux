@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"tailscale.com/client/local"
+	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
 	"github.com/GrowlyX/tailmux/internal/mux"
@@ -171,16 +172,30 @@ func online(m *mux.Mux, fn func(name string, lc *local.Client)) {
 func (f *Files) waiting(ctx context.Context, m *mux.Mux) []waitingFile {
 	list := []waitingFile{}
 	online(m, func(name string, lc *local.Client) {
-		files, err := lc.WaitingFiles(ctx)
-		if err != nil {
-			return
-		}
-		for _, w := range files {
-			if !f.handled(name, w.Name) {
-				list = append(list, waitingFile{name, w.Name, w.Size})
-			}
-		}
+		list = append(list, f.unhandled(name, func() ([]apitype.WaitingFile, error) { return lc.WaitingFiles(ctx) })...)
 	})
+	return list
+}
+
+// unhandled is what ask lists, less the files a transfer deals with. One that
+// ends meanwhile has removed its file, which the answer may still have, so
+// the transfers from before asking count too.
+func (f *Files) unhandled(tailnet string, ask func() ([]apitype.WaitingFile, error)) []waitingFile {
+	f.mu.Lock()
+	since := f.lastID
+	f.mu.Unlock()
+	before := f.taken(tailnet, since)
+	files, err := ask()
+	if err != nil {
+		return nil
+	}
+	after := f.taken(tailnet, since)
+	var list []waitingFile
+	for _, w := range files {
+		if !before[w.Name] && !after[w.Name] {
+			list = append(list, waitingFile{tailnet, w.Name, w.Size})
+		}
+	}
 	return list
 }
 
@@ -347,12 +362,18 @@ func (f *Files) Busy() bool {
 	return slices.ContainsFunc(f.list, func(t *transfer) bool { return t.State == "waiting" || t.State == "moving" })
 }
 
-func (f *Files) handled(tailnet, name string) bool {
+// taken is the names of a tailnet's incoming files whose transfer isn't
+// done, or started after the one with the ID since.
+func (f *Files) taken(tailnet string, since int) map[string]bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return slices.ContainsFunc(f.list, func(t *transfer) bool {
-		return t.Incoming && t.Tailnet == tailnet && t.Name == name && t.State != "done"
-	})
+	names := map[string]bool{}
+	for _, t := range f.list {
+		if t.Incoming && t.Tailnet == tailnet && (t.State != "done" || t.ID > since) {
+			names[t.Name] = true
+		}
+	}
+	return names
 }
 
 // drop stops a transfer, or takes one that has ended off the list. A file

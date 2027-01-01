@@ -10,10 +10,12 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tailcfg/peercap"
@@ -245,12 +247,12 @@ func TestStoppedFileIsNotCollectedAgain(t *testing.T) {
 		}
 		return nil
 	})
-	if s := state(1); s != "cancelled" || !f.handled("home", "a") || !f.handled("home", "b") {
-		t.Errorf("a is %q; handled: a %v, b %v", s, f.handled("home", "a"), f.handled("home", "b"))
+	if s := state(1); s != "cancelled" || !f.taken("home", f.lastID)["a"] || !f.taken("home", f.lastID)["b"] {
+		t.Errorf("a is %q; handled: a %v, b %v", s, f.taken("home", f.lastID)["a"], f.taken("home", f.lastID)["b"])
 	}
 	f.drop(1)
 	f.drop(2)
-	if f.handled("home", "a") || f.handled("home", "b") || len(f.transfers()) != 0 {
+	if f.taken("home", f.lastID)["a"] || f.taken("home", f.lastID)["b"] || len(f.transfers()) != 0 {
 		t.Errorf("clearing them doesn't allow another try: %+v", f.transfers())
 	}
 }
@@ -276,5 +278,26 @@ func TestCancelTransfer(t *testing.T) {
 	f.Close()
 	if ran || len(f.transfers()) != 0 {
 		t.Errorf("a cancelled transfer ran (%v) or is still listed", ran)
+	}
+}
+
+// A file whose transfer ends while the daemon lists what's waiting isn't
+// fetched again, nor is one that another request took meanwhile.
+func TestUnhandledWhileTransfersEnd(t *testing.T) {
+	moving := &transfer{ID: 1, Tailnet: "home", Name: "moving", Incoming: true, State: "moving"}
+	f := &Files{lastID: 2, list: []*transfer{
+		moving,
+		{ID: 2, Tailnet: "home", Name: "again", Incoming: true, State: "done"},
+	}}
+	got := f.unhandled("home", func() ([]apitype.WaitingFile, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		moving.State = "done"
+		f.lastID++
+		f.list = append(f.list, &transfer{ID: f.lastID, Tailnet: "home", Name: "taken", Incoming: true, State: "done"})
+		return []apitype.WaitingFile{{Name: "moving"}, {Name: "taken"}, {Name: "again"}, {Name: "new"}}, nil
+	})
+	if want := []waitingFile{{Tailnet: "home", Name: "again"}, {Tailnet: "home", Name: "new"}}; !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
