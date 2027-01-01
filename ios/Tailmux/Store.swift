@@ -341,14 +341,16 @@ final class Store {
     }
 }
 
-func formatRate(_ bps: Double) -> String {
-    let units = ["B", "KB", "MB", "GB"]
-    var v = bps
+func formatRate(_ bps: Double) -> String { formatBytes(bps) + "/s" }
+
+func formatBytes(_ b: Double) -> String {
+    let units = ["B", "KB", "MB", "GB", "TB"]
+    var v = b
     var i = 0
     while v >= 1000 && i < units.count - 1 {
         v /= 1000
         i += 1
     }
-    if i == 0 { return "\(Int(v)) B/s" }
-    return String(format: v < 10 ? "%.1f %@/s" : "%.0f %@/s", v, units[i])
+    if i == 0 { return "\(Int(v)) B" }
+    return String(format: v < 10 ? "%.1f %@" : "%.0f %@", v, units[i])
 }

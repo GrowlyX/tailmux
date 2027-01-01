@@ -11,23 +11,26 @@ tailmux for iPhone and iPad. Choose how to run tailmux during onboarding.
 The app has four tabs:
 
 - **Tailnets**: how many tailnets are connected and where tailmux is running.
-  Below that, a switch per tailnet, live throughput, and the exit node. A
-  tailnet's page has its IPs, subnet routes, Tailnet Lock state with the
-  signing command, and sign-in and sign-out.
-- **Devices**: every device in every tailnet, searchable by name or IP.
+  Below that, a card per tailnet with its switch, devices and traffic, then the
+  exit node and the totals. On the
+  iPhone, **Add** joins another tailnet. A tailnet's page has its IPs, subnet
+  routes, policies, the Tailnet Lock signing command, and logging out or
+  removing it.
+- **Devices**: every device in every tailnet, searchable by name or IP. Tap one to
+  copy its name; hold it to copy an address or open it in Reach.
 - **Reach**: type `web.home` or `10.0.0.5:8080`. The app shows which tailnet
   tailmux picks and why, then fetches the address through tailmux.
-- **Settings**: the VPN, adding and removing tailnets, and starting over.
+- **Settings**: the VPN, diagnostics, and starting over.
 
 ## Onboarding
 
 1. **Welcome.**
-2. **Where are your tailnets?** Pick "On this iPhone". The simulator also offers "On my Mac".
+2. **Setup.** Pick "On this iPhone". The simulator also offers "On my Mac".
 3. On this iPhone:
    - **Add a tailnet**: a name (it becomes `host.<name>`), a login server
      (Tailscale, or a custom URL for Headscale), and an optional auth key.
    - **Install the VPN**: iOS asks you to allow adding a VPN configuration.
-   - **Sign in**: each tailnet without an auth key shows a **Sign in** button
+   - **Log in**: each tailnet without an auth key shows a **Log in** button
      that opens its login page. You can add more tailnets here.
 4. On my Mac: enter the daemon's address. See [below](#reaching-a-mac).
 
@@ -159,7 +162,7 @@ LAB_CONFIG=/tmp/lab.json ios/scripts/e2e.sh
   Then it fetches `web.alpha` and `web.bravo`, which have the same IP, and gets
   each tailnet's own answer.
 - `testRemoveEveryTailnet` removes the only tailnet, checks its devices are
-  gone, restarts the app and adds another tailnet from Settings.
+  gone, restarts the app and adds another tailnet.
 - `testOnMyMac` onboards against the lab daemon, fetches both `web` devices,
   turns bravo off and checks the fetch fails, then turns bravo back on and
   checks it works again.
@@ -191,7 +194,7 @@ allocations.
 
 ### Selecting tailnets
 
-In Settings > VPN On Demand choose Always, Never or Do Nothing separately
+In Settings > VPN > On Demand choose Always, Never or Do Nothing separately
 for Wi-Fi and cellular. Only On and Except On match Wi-Fi names exactly,
 one per line. Choose all tailnets or a subset per interface. Save and
 reconnect to use the new rules. A configured exit node also needs its

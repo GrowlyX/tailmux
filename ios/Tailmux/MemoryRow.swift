@@ -7,7 +7,7 @@ struct MemoryRow: View {
     @State private var memory: MemoryUse?
 
     var body: some View {
-        LabeledContent("Memory", value: memory?.text ?? "…")
+        ValueRow("Memory", memory?.text ?? "…")
             .accessibilityIdentifier("memory")
             .task {
                 while !Task.isCancelled {

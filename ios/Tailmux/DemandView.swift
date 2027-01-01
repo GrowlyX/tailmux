@@ -19,8 +19,9 @@ struct DemandView: View {
 
     var body: some View {
         Form {
+            Group {
             Section {
-                Toggle("VPN On Demand", isOn: $rules.enabled).accessibilityIdentifier("vpn-on-demand")
+                Toggle("On Demand", isOn: $rules.enabled).accessibilityIdentifier("vpn-on-demand")
             } footer: {
                 Text("Connects tailmux by itself. Always, Only On and Except On pause while you have the VPN off in tailmux. After using another app's VPN, turn tailmux on once to bring all rules back.")
             }
@@ -35,7 +36,7 @@ struct DemandView: View {
                         Text("Changes apply the next time the VPN connects. An exit node also keeps its tailnet connected.")
                         if !valid {
                             Text("Enter Wi-Fi names where required and select a tailnet for each active rule. Detection needs a unique, known suffix.")
-                                .foregroundStyle(.red)
+                                .foregroundStyle(Theme.red)
                         }
                     }
                 }
@@ -54,9 +55,13 @@ struct DemandView: View {
                     }
                 }
             }
-            if let error = phone.vpnError { Text(error).foregroundStyle(.red) }
+            if let error = phone.vpnError { Text(error).foregroundStyle(Theme.red) }
+            }
+            .listRowBackground(Theme.pane)
         }
-        .navigationTitle("VPN On Demand")
+        .compactForm()
+        .toggleStyle(PillSwitchStyle())
+        .navigationTitle("On Demand")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             rules.suffixes = rules.suffixes.filter { names.contains($0.key) }
@@ -81,7 +86,6 @@ struct DemandView: View {
         } label: {
             Label(title, systemImage: symbol)
         }
-        .tint(.accentColor)
         if wifi && rule.wrappedValue.action.usesNames {
             TextField("Wi-Fi names, one per line", text: $rules.networks, axis: .vertical)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -115,6 +119,7 @@ private struct DemandTailnetsView: View {
 
     var body: some View {
         Form {
+            Group {
             Section {
                 Toggle("All tailnets", isOn: Binding(
                     get: { selected == nil },
@@ -135,7 +140,11 @@ private struct DemandTailnetsView: View {
                     }
                 }
             }
+            }
+            .listRowBackground(Theme.pane)
         }
+        .compactForm()
+        .toggleStyle(PillSwitchStyle())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
     }

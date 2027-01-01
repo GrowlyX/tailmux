@@ -4,48 +4,30 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(Store.self) private var store
     @Environment(Phone.self) private var phone
+    var pushed = false
     @State private var address = ""
     @State private var invalid = false
-    @State private var adding = false
     @State private var confirmReset = false
 
     var body: some View {
-        Form {
+        Page(title: "Settings", pushed: pushed) {
             if store.mode == .phone {
-                vpnSection
-                tailnetsSection
-                Section("Diagnostics") {
-                    LabeledContent("Connection", value: phone.where_)
-                    LabeledContent("Connected tailnets", value: "\(store.runningCount) of \(store.tailnets.count)")
-                    if let tun = store.status?.tun {
-                        LabeledContent("Interface", value: tun.interface)
-                        LabeledContent("Mapped addresses", value: tun.fakeRange)
-                    }
-                    MemoryRow()
-                    if let error = phone.inAppError ?? store.offline {
-                        Text(error).foregroundStyle(.secondary)
-                    }
-                    version
-                    Button("Refresh status") { Task { await store.refresh() } }
-                    NavigationLink("Log") { LogView() }
-                        .accessibilityIdentifier("log")
-                }
+                vpnPane
+                diagnosticsPane
             } else {
-                macSection
+                macPane
             }
-
-            Section {
-                Button("Set up again", role: .destructive) { confirmReset = true }
+            Pane {
+                Card {
+                    Button { confirmReset = true } label: {
+                        Text("Set up again").font(.subheadline).foregroundStyle(Theme.red).row()
+                    }
+                    .buttonStyle(.plain)
                     .accessibilityIdentifier("reset")
-            } footer: {
-                Text(store.mode == .phone
-                     ? "Signs this iPhone out of every tailnet, removes the VPN and starts over."
-                     : "Forgets the Mac and starts over.")
+                }
             }
         }
-        .navigationTitle("Settings")
         .onAppear { address = store.address }
-        .sheet(isPresented: $adding) { AddTailnetSheet() }
         .confirmationDialog("Set up tailmux again?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Set up again", role: .destructive) {
                 Task {
@@ -53,100 +35,115 @@ struct SettingsView: View {
                     store.forget()
                 }
             }
+        } message: {
+            Text(store.mode == .phone
+                 ? "Signs this iPhone out of every tailnet, removes the VPN and starts over."
+                 : "Forgets the Mac and starts over.")
         }
     }
 
     private var version: some View {
-        LabeledContent("tailmux version", value: store.offline == nil ? (store.status?.version ?? "…") : "Not reachable")
+        ValueRow("Version", store.offline == nil ? (store.status?.version ?? "…") : "Not reachable")
             .accessibilityIdentifier("daemon-state")
     }
 
-    @ViewBuilder private var vpnSection: some View {
-        Section {
-            if phone.vpnInstalled {
-                VPNToggle()
-                NavigationLink {
-                    DemandView(rules: phone.rules)
-                } label: {
-                    LabeledContent("VPN On Demand", value: !phone.rules.enabled ? "Off" : phone.onDemand && phone.rules.paused != true ? "On" : "Paused")
+    private var vpnPane: some View {
+        Pane("VPN") {
+            Card {
+                if phone.vpnInstalled {
+                    VPNToggle()
+                    Hairline()
+                    NavigationLink { DemandView(rules: phone.rules) } label: {
+                        HStack(spacing: 8) {
+                            Text("On Demand").font(.subheadline).foregroundStyle(Theme.fg)
+                            Spacer()
+                            Text(!phone.rules.enabled ? "Off" : phone.onDemand && phone.rules.paused != true ? "On" : "Paused")
+                                .font(.footnote).foregroundStyle(Theme.fg2)
+                            Chevron()
+                        }
+                        .row()
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    HStack {
+                        SettingLabel("Not installed", "Your tailnets work in tailmux, not in other apps.")
+                        Spacer()
+                        Button("Install") {
+                            Task { if await phone.installVPN() { phone.connectVPN() } }
+                        }
+                        .buttonStyle(PillButtonStyle(prominent: true))
+                        .accessibilityIdentifier("settings-vpn-install")
+                    }
+                    .row()
                 }
-            } else {
-                Button("Install VPN") {
-                    Task { if await phone.installVPN() { phone.connectVPN() } }
+                if let e = phone.vpnError {
+                    Hairline()
+                    Notice(text: e, color: Theme.red)
                 }
-                .accessibilityIdentifier("settings-vpn-install")
-                LabeledContent("Running", value: phone.where_)
-            }
-            if let e = phone.vpnError {
-                Text(e).font(.caption).foregroundStyle(.red)
-            }
-        } header: {
-            Text("VPN")
-        } footer: {
-            if !phone.vpnInstalled {
-                Text("Without the VPN, tailmux runs inside this app: your tailnets work in tailmux, not in other apps.")
             }
         }
     }
 
-    @ViewBuilder private var tailnetsSection: some View {
-        Section {
-            ForEach(store.tailnets) { t in
-                NavigationLink { TailnetDetailView(name: t.name) } label: {
+    private var diagnosticsPane: some View {
+        Pane("Diagnostics") {
+            Card {
+                ValueRow("Connection", phone.where_)
+                Hairline()
+                if let tun = store.status?.tun {
+                    ValueRow("Interface", tun.interface)
+                    Hairline()
+                    ValueRow("Mapped addresses", tun.fakeRange, mono: true)
+                    Hairline()
+                }
+                MemoryRow()
+                Hairline()
+                version
+                if let error = phone.inAppError ?? store.offline {
+                    Hairline()
+                    Notice(text: error)
+                }
+                Hairline()
+                NavigationLink { LogView() } label: {
                     HStack {
-                        Circle().fill(store.color(for: t.name)).frame(width: 8, height: 8)
-                        VStack(alignment: .leading) {
-                            Text(t.name)
-                            let policy = PhoneConfig.record(t.name)
-                            if !policy.isEmpty {
-                                Text([policy["shields_up"] as? Bool == true ? "Shields Up" : "Shields off",
-                                      policy["peer_only"] as? Bool == true ? "Peers only" : "Subnet routes allowed"]
-                                    .joined(separator: " • "))
-                                    .font(.caption).foregroundStyle(.secondary)
-                            }
-                            if t.needsSignature { Text("Waiting for Tailnet Lock signature").font(.caption) }
-                        }
+                        Text("Log").font(.subheadline).foregroundStyle(Theme.fg)
+                        Spacer()
+                        Chevron()
+                    }
+                    .row()
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("log")
+            }
+        }
+    }
+
+    private var macPane: some View {
+        Pane("Mac") {
+            Card {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        TextField("100.64.0.1:1056", text: $address)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .keyboardType(.URL)
+                            .onSubmit(save)
+                            .accessibilityIdentifier("address")
+                            .field()
+                        Button("Connect", action: save)
+                            .buttonStyle(PillButtonStyle(prominent: true, size: .field))
+                            .disabled(Store.normalize(address) == nil)
+                            .accessibilityIdentifier("connect")
+                    }
+                    if invalid {
+                        Text("Enter an IP address and port.").font(.caption).foregroundStyle(Theme.red).padding(.leading, 13)
                     }
                 }
+                .padding(6)
+                Hairline()
+                ValueRow("Mode", store.status.map { $0.tun == nil ? "Proxy" : "TUN on \($0.tun!.interface)" } ?? "…")
+                Hairline()
+                version
             }
-            .onDelete { idx in
-                let names = idx.map { store.tailnets[$0].name }
-                Task { for n in names { await store.removeTailnet(n) } }
-            }
-            Button {
-                adding = true
-            } label: {
-                Label("Add a tailnet", systemImage: "plus")
-            }
-            .disabled(store.status == nil)
-            .accessibilityIdentifier("settings-add-tailnet")
-        } header: {
-            Text("Tailnets")
-        } footer: {
-            Text("Open a tailnet to change its policies. Swipe to remove it and sign out.")
-        }
-    }
-
-    @ViewBuilder private var macSection: some View {
-        Section {
-            TextField("100.64.0.1:1056", text: $address)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
-                .onSubmit(save)
-                .accessibilityIdentifier("address")
-            Button("Connect", action: save).accessibilityIdentifier("connect")
-            if invalid { Text("That isn't an address.").foregroundStyle(.red) }
-            version
-            if let tun = store.status?.tun {
-                LabeledContent("TUN", value: tun.interface)
-            } else if store.status != nil {
-                LabeledContent("Mode", value: "Proxy")
-            }
-        } header: {
-            Text("Mac")
-        } footer: {
-            Text("The daemon's `http` address. Use an IP address: the API turns away host names.")
         }
     }
 
@@ -165,12 +162,14 @@ struct VPNToggle: View {
             get: { phone.vpnOn },
             set: { $0 ? phone.connectVPN() : phone.disconnectVPN() }
         )) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("VPN")
+            VStack(alignment: .leading, spacing: 1) {
+                Text("VPN").font(.subheadline.weight(.medium)).foregroundStyle(Theme.fg)
                 SummaryLine()
             }
         }
+        .toggleStyle(PillSwitchStyle(tint: Theme.green))
         .accessibilityIdentifier("vpn-toggle")
         .disabled(phone.savingRules)
+        .row(minHeight: 48)
     }
 }
