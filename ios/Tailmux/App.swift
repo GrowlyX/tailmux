@@ -11,6 +11,7 @@ struct TailmuxApp: App {
         if CommandLine.arguments.contains("-reset") {
             for k in ["mode", "onboarded", Store.addressKey] { UserDefaults.standard.removeObject(forKey: k) }
             PhoneConfig.erase()
+            AdminAccount.remove(nil)
         }
         _store = State(initialValue: Store())
     }

@@ -143,6 +143,7 @@ final class Store {
 
     /// Back to a fresh install's state (onboarding, no mode).
     func forget() {
+        AdminAccount.remove(nil)
         for k in ["mode", "onboarded", "suffixes", Store.addressKey] { UserDefaults.standard.removeObject(forKey: k) }
         mode = nil
         onboarded = false
@@ -185,6 +186,12 @@ final class Store {
     /// On Demand needs it while the tailnet is off.
     static var suffixes: [String: String] {
         UserDefaults.standard.dictionary(forKey: "suffixes") as? [String: String] ?? [:]
+    }
+
+    /// This tailnet's MagicDNS suffix, if it's known.
+    func suffix(_ name: String) -> String? {
+        let s = tailnets.first { $0.name == name }?.suffix ?? Self.suffixes[name] ?? ""
+        return s.isEmpty ? nil : s.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
     }
 
     private func learnSuffixes() {
@@ -269,6 +276,7 @@ final class Store {
         do {
             try await api.send("DELETE", "tailnets/\(name)")
             Credentials.remove(ref)
+            AdminAccount.remove(name)
             UserDefaults.standard.set(Self.suffixes.filter { $0.key != name }, forKey: "suffixes")
         } catch { actionError = error.localizedDescription }
         await refresh()
