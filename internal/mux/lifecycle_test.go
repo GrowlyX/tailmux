@@ -3,6 +3,7 @@ package mux
 import (
 	"context"
 	"errors"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -76,6 +77,30 @@ func TestNotStarted(t *testing.T) {
 	}
 	if err := tn.Ping(ctx, netip.MustParseAddr("100.64.0.1")); err == nil {
 		t.Error("Ping: no error")
+	}
+}
+
+// A node starts once, whoever asks, and not after it was closed: then another
+// node may have its login.
+func TestStartOnce(t *testing.T) {
+	m := New(&Config{StateDir: t.TempDir(), Tailnets: []TailnetConfig{{Name: "lab", ControlURL: "http://127.0.0.1:1", Ephemeral: true}}}, Options{MemStore: true})
+	tn := m.Tailnet("lab")
+	if err := tn.start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	stopped := false
+	stop := tn.stopWatch
+	tn.stopWatch = func() { stopped = true; stop() }
+	if err := tn.start(t.Context()); err != nil {
+		t.Errorf("starting it again: %v", err)
+	}
+	if err := tn.close(); err != nil || !stopped {
+		t.Errorf("close: %v; ended the first watch: %v", err, stopped)
+	}
+	gone := newTailnet(tn.cfg, 0, tailnetOpts{stateDir: t.TempDir(), memStore: true}, nil)
+	gone.close()
+	if err := gone.start(t.Context()); !errors.Is(err, net.ErrClosed) || gone.srv.Sys() != nil {
+		t.Errorf("a closed node started: %v", err)
 	}
 }
 

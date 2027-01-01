@@ -45,11 +45,11 @@ struct RootView: View {
         TabView {
             NavigationStack { TailnetsView() }
                 .tabItem { Label("Tailnets", systemImage: "circle.grid.3x3.fill") }
-            NavigationStack { DevicesView().brandToolbar() }
+            NavigationStack { DevicesView() }
                 .tabItem { Label("Devices", systemImage: "laptopcomputer.and.iphone") }
-            NavigationStack { ReachView().brandToolbar() }
+            NavigationStack { ReachView() }
                 .tabItem { Label("Reach", systemImage: "point.3.connected.trianglepath.dotted") }
-            NavigationStack { SettingsView().brandToolbar() }
+            NavigationStack { SettingsView() }
                 .tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .alert("tailmux", isPresented: Binding(
@@ -84,14 +84,27 @@ extension Store {
 /// Shown in place of a screen's content while the daemon can't be reached.
 struct OfflineView: View {
     @Environment(Store.self) private var store
+    @Environment(Phone.self) private var phone
+
+    private var vpnOff: Bool {
+        store.mode == .phone && phone.vpnInstalled && (phone.vpnStatus == .disconnected || phone.vpnStatus == .invalid)
+    }
 
     var body: some View {
         ContentUnavailableView {
-            Label("Can't reach tailmux", systemImage: "bolt.horizontal.circle")
+            Label(vpnOff ? "The VPN is off" : "Can't reach tailmux", systemImage: "bolt.horizontal.circle")
         } description: {
-            Text(store.mode == .phone ? "tailmux isn't running on this iPhone. Turn on the VPN in Settings." : "Nothing answered at \(store.address).\n\(store.offline ?? "")")
+            if vpnOff {
+                Text(phone.vpnError ?? "Turn it on to reach your tailnets. iOS runs one VPN at a time, so this stops any other.")
+            } else {
+                Text(store.mode == .phone ? "tailmux isn't answering on this iPhone." : "Nothing answered at \(store.address).\n\(store.offline ?? "")")
+            }
         } actions: {
-            NavigationLink("Settings") { SettingsView() }
+            if vpnOff {
+                Button("Turn on VPN") { phone.connectVPN() }.buttonStyle(.borderedProminent)
+            } else {
+                NavigationLink("Settings") { SettingsView() }
+            }
         }
         .accessibilityIdentifier("offline")
     }

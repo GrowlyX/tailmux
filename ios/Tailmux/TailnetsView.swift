@@ -7,49 +7,66 @@ struct TailnetsView: View {
 
     var body: some View {
         Group {
-            if store.status == nil && store.offline != nil {
-                OfflineView()
-            } else if store.status == nil {
-                ProgressView()
-            } else {
+            if store.status != nil || hasSwitch {
                 list
+            } else if store.offline != nil {
+                OfflineView()
+            } else {
+                ProgressView()
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationTitle("Tailnets")
         .refreshable { await store.refresh(); await store.refreshSlow() }
     }
 
+    private var hasSwitch: Bool { store.mode == .phone && phone.vpnInstalled }
+
     private var list: some View {
         List {
-            Section {
-                BrandHeader()
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 0, trailing: 4))
-            }
-            if phone.vpnInstalled && store.mode == .phone && !phone.vpnConnected {
+            if hasSwitch {
                 Section {
-                    Button { phone.connectVPN() } label: {
-                        Label("The VPN is off. Other apps can't reach your tailnets.", systemImage: "lock.open.trianglebadge.exclamationmark")
+                    VPNToggle()
+                } footer: {
+                    if let e = phone.vpnError {
+                        Text(e).foregroundStyle(.red)
+                    } else if !phone.vpnOn {
+                        Text("Turn it on to reach your tailnets. This stops any other VPN.")
                     }
-                    .foregroundStyle(.orange)
                 }
-            }
-            if store.offline != nil {
+            } else {
                 Section {
-                    Label("Lost tailmux; retrying", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                    SummaryLine()
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
                 }
+                .listSectionSpacing(.compact)
             }
-            Section("Tailnets") {
-                ForEach(store.tailnets) { t in
-                    NavigationLink { TailnetDetailView(name: t.name) } label: { TailnetRow(t: t) }
+            if store.status != nil && (phone.vpnConnected || !hasSwitch) { live }
+        }
+    }
+
+    @ViewBuilder private var live: some View {
+        if store.offline != nil {
+            Section {
+                Label("Lost tailmux; retrying", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+        }
+        Section {
+            ForEach(store.tailnets) { t in
+                NavigationLink { TailnetDetailView(name: t.name) } label: { TailnetRow(t: t) }
+            }
+        }
+        Section("Exit node") {
+            NavigationLink { ExitNodesView() } label: { ExitRow() }
+        }
+        if !store.series(store.tailnets.first?.name ?? "").isEmpty {
+            Section("Throughput, last two minutes") {
+                if store.tailnets.contains(where: { $0.running && store.series($0.name).contains { $0 > 0 } }) {
+                    ThroughputChart().frame(height: 140)
+                } else {
+                    Text("No traffic").foregroundStyle(.secondary)
                 }
-            }
-            Section("Exit node") {
-                NavigationLink { ExitNodesView() } label: { ExitRow() }
-            }
-            if !store.series(store.tailnets.first?.name ?? "").isEmpty {
-                Section("Throughput, last two minutes") { ThroughputChart().frame(height: 140) }
             }
         }
     }
@@ -112,6 +129,7 @@ struct TailnetDetailView: View {
                         LabeledContent("Connections", value: "\(s.conns)")
                     }
                 }
+                if store.mode == .phone { PolicySection(name: name) }
                 if let url = t.authUrl.flatMap(URL.init(string:)) {
                     Section {
                         Button("Log in to \(name)") { openURL(url) }
@@ -139,6 +157,60 @@ struct TailnetDetailView: View {
             }
         }
         .navigationTitle(name)
+    }
+}
+
+/// What a tailnet may do on this iPhone. The switches show the saved
+/// config, which the daemon rewrites when a change has taken effect.
+struct PolicySection: View {
+    @Environment(Store.self) private var store
+    var name: String
+    @State private var asked: (key: PolicyKey, on: Bool)?
+    @State private var confirmShieldsDown = false
+
+    var body: some View {
+        let busy = store.pending.contains(name)
+        Section {
+            Toggle(isOn: Binding(
+                get: { value(.shieldsUp) },
+                set: { if $0 { set(.shieldsUp, true) } else { confirmShieldsDown = true } }
+            )) {
+                Text("Shields Up")
+                Text("Block incoming connections from this tailnet.")
+            }
+            .accessibilityIdentifier("policy-shields")
+            .confirmationDialog("Let \(name) connect to this iPhone?", isPresented: $confirmShieldsDown, titleVisibility: .visible) {
+                Button("Turn off Shields Up", role: .destructive) { set(.shieldsUp, false) }
+            } message: {
+                Text("Devices its access rules allow will be able to open connections to this iPhone.")
+            }
+            Toggle(isOn: Binding(get: { value(.peerOnly) }, set: { set(.peerOnly, $0) })) {
+                Text("Peers only")
+                Text("Ignore advertised subnets and DNS settings.")
+            }
+            .accessibilityIdentifier("policy-peers")
+        } header: {
+            HStack {
+                Text("Policies")
+                if busy { ProgressView().controlSize(.mini) }
+            }
+        } footer: {
+            Text("Changing a policy reconnects \(name) and drops its open connections. You stay signed in.")
+        }
+        .disabled(busy || store.offline != nil)
+    }
+
+    private func value(_ key: PolicyKey) -> Bool {
+        if let asked, asked.key == key { return asked.on }
+        return PhoneConfig.record(name)[key.rawValue] as? Bool == true
+    }
+
+    private func set(_ key: PolicyKey, _ on: Bool) {
+        asked = (key, on)
+        Task {
+            await store.setPolicy(name, key, on)
+            asked = nil
+        }
     }
 }
 
@@ -219,5 +291,6 @@ struct ThroughputChart: View {
         .chartForegroundStyleScale(domain: store.tailnets.map(\.name), range: store.tailnets.indices.map { tailnetColors[$0 % tailnetColors.count] })
         .chartYAxis { AxisMarks { v in AxisValueLabel { Text(formatRate(v.as(Double.self) ?? 0)) } } }
         .chartXAxis(.hidden)
+        .chartXScale(domain: -120 ... 0) // or a new tailnet's few seconds would fill the chart
     }
 }

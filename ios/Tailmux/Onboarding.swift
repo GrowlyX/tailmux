@@ -315,7 +315,7 @@ private struct VPNStep: View {
             VStack(alignment: .leading, spacing: 14) {
                 Bullet(symbol: "checkmark.shield", text: "Only tailnet traffic goes through it. The rest of the internet stays direct, unless you pick an exit node.")
                 Bullet(symbol: "hand.raised", text: "iOS will ask you to allow adding a VPN configuration.")
-                Bullet(symbol: "exclamationmark.triangle", text: "iOS runs one VPN at a time, so turn off the Tailscale app's VPN while tailmux is on.")
+                Bullet(symbol: "exclamationmark.triangle", text: "iOS runs one VPN at a time. Turning tailmux on turns the Tailscale app's VPN off, and the other way round.")
             }
             if failed, let err = phone.vpnError {
                 VStack(alignment: .leading, spacing: 8) {
