@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 /// What GET /resolve answers: which tailnet a destination goes to, and why.
 struct ResolveResponse: Decodable {
@@ -143,6 +144,7 @@ final class Store {
 
     /// Back to a fresh install's state (onboarding, no mode).
     func forget() {
+        AdminAccount.remove(nil)
         for k in ["mode", "onboarded", "suffixes", Store.addressKey] { UserDefaults.standard.removeObject(forKey: k) }
         mode = nil
         onboarded = false
@@ -185,6 +187,12 @@ final class Store {
     /// On Demand needs it while the tailnet is off.
     static var suffixes: [String: String] {
         UserDefaults.standard.dictionary(forKey: "suffixes") as? [String: String] ?? [:]
+    }
+
+    /// This tailnet's MagicDNS suffix, if it's known.
+    func suffix(_ name: String) -> String? {
+        let s = tailnets.first { $0.name == name }?.suffix ?? Self.suffixes[name] ?? ""
+        return s.isEmpty ? nil : s.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "."))
     }
 
     private func learnSuffixes() {
@@ -235,11 +243,25 @@ final class Store {
         }
     }
 
+    /// Follows a change of the exit node, for the kill switch.
+    var exitNodeChanged: ((Bool) async -> Void)?
+    /// Changes of the exit node under way. Until they're done, `exitNode` can
+    /// still be the old one.
+    private(set) var exitNodeChanges = 0
+
     func setExitNode(_ node: ExitNodeInfo?) {
         for i in exitNodes.indices { exitNodes[i].selected = exitNodes[i].key == node?.key }
+        exitNodeChanges += 1
         Task {
-            do { try await api.setExitNode(tailnet: node?.tailnet, node: node?.spec) } catch { actionError = error.localizedDescription }
+            // The kill switch has to follow also when you leave the app right away.
+            let time = UIApplication.shared.beginBackgroundTask()
+            defer { UIApplication.shared.endBackgroundTask(time) }
+            do {
+                try await api.setExitNode(tailnet: node?.tailnet, node: node?.spec)
+                await exitNodeChanged?(node != nil)
+            } catch { actionError = error.localizedDescription }
             await refresh()
+            exitNodeChanges -= 1
             await refreshSlow()
         }
     }
@@ -269,6 +291,7 @@ final class Store {
         do {
             try await api.send("DELETE", "tailnets/\(name)")
             Credentials.remove(ref)
+            AdminAccount.remove(name)
             UserDefaults.standard.set(Self.suffixes.filter { $0.key != name }, forKey: "suffixes")
         } catch { actionError = error.localizedDescription }
         await refresh()

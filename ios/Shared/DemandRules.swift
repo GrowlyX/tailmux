@@ -30,6 +30,10 @@ struct DemandRules: Codable {
     /// don't have it.
     var paused: Bool?
 
+    /// Minutes without use after which the tunnel ends itself, where a hostname
+    /// can bring it back. Optional for the same reason.
+    var idle: Int?
+
     var connects: Bool { wifi.action.connects || cellular.action.connects }
 
     var names: [String] {
@@ -58,7 +62,10 @@ struct DemandRules: Codable {
         }
     }
 
-    func vpnRules() -> [NEOnDemandRule] {
+    /// With the kill switch the VPN also starts again wherever these rules
+    /// would leave it off, because iOS doesn't always block after a crash.
+    func vpnRules(killSwitch: Bool) -> [NEOnDemandRule] {
+        func other() -> NEOnDemandRule { killSwitch ? NEOnDemandRuleConnect() : NEOnDemandRuleIgnore() }
         var rules: [NEOnDemandRule] = []
         func append(_ rule: NEOnDemandRule, _ type: NEOnDemandRuleInterfaceType, ssids: [String]? = nil) {
             rule.interfaceTypeMatch = type
@@ -76,6 +83,7 @@ struct DemandRules: Codable {
             case .except:
                 append(NEOnDemandRuleDisconnect(), type, ssids: names)
                 append(NEOnDemandRuleConnect(), type)
+            case .ignore where killSwitch: append(other(), type)
             case .ignore:
                 let suffixes = domains(rule).keys.sorted()
                 if suffixes.isEmpty {
@@ -87,9 +95,36 @@ struct DemandRules: Codable {
                 }
             }
         }
-        add(wifi, .wiFi)
-        add(cellular, .cellular)
-        append(NEOnDemandRuleIgnore(), .any)
+        if enabled {
+            add(wifi, .wiFi)
+            add(cellular, .cellular)
+        }
+        append(other(), .any)
         return rules
+    }
+}
+
+extension NETunnelProviderManager {
+    /// The kill switch is on: iOS sends everything into the VPN, or nowhere.
+    var blocks: Bool { protocolConfiguration?.includeAllNetworks == true }
+
+    /// The user's rules. Turning On Demand off in iOS Settings counts, except
+    /// while the kill switch keeps it on for itself.
+    var demand: DemandRules {
+        var rules = DemandRules.load(protocolConfiguration)
+        if !blocks { rules.enabled = isOnDemandEnabled }
+        return rules
+    }
+
+    /// Puts the rules into the profile, to be saved by the caller.
+    func setDemand(_ rules: DemandRules) throws {
+        guard let proto = protocolConfiguration as? NETunnelProviderProtocol else { throw CocoaError(.fileReadCorruptFile) }
+        var config = proto.providerConfiguration ?? [:]
+        config["rules"] = try JSONEncoder().encode(rules)
+        proto.providerConfiguration = config
+        protocolConfiguration = proto
+        let killSwitch = blocks && rules.paused != true
+        isOnDemandEnabled = rules.enabled || killSwitch
+        onDemandRules = isOnDemandEnabled ? rules.vpnRules(killSwitch: killSwitch) : []
     }
 }

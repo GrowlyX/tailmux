@@ -47,11 +47,22 @@ struct DemandView: View {
                             ForEach(names, id: \.self) { name in
                                 LabeledContent(name, value: rules.suffixes[name] ?? "Sign in first")
                             }
+                            Picker("Disconnect when unused", selection: $rules.idle) {
+                                Text("Never").tag(Int?.none)
+                                ForEach([5, 15, 30], id: \.self) { Text("\($0) minutes").tag(Int?.some($0)) }
+                                Text("1 hour").tag(Int?.some(60))
+                            }
+                            .accessibilityIdentifier("idle")
                         }
                     } header: {
                         Text("MagicDNS")
                     } footer: {
-                        Text("Where Do Nothing is selected, looking up a tailnet's hostname connects that tailnet, even after you turned the VPN off. It stays connected until the VPN stops or the network changes. This doesn't work in every app, and the first try may fail.")
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Where Do Nothing is selected, looking up a tailnet's hostname connects that tailnet, even after you turned the VPN off. It stays connected until the VPN stops or the network changes. This doesn't work in every app, and the first try may fail.")
+                            if rules.detect && rules.idle != nil {
+                                Text("When nothing uses your tailnets for that long, the VPN turns off until the next lookup. Until then your other devices can't reach this one. An open connection or an exit node keeps it on.")
+                            }
+                        }
                     }
                 }
             }
@@ -70,7 +81,7 @@ struct DemandView: View {
         .toolbar {
             Button("Save") {
                 Task {
-                    await phone.setOnDemand(rules.enabled, rules: rules, paused: rules.enabled && rules.connects && rules.paused == true)
+                    await phone.setOnDemand(rules.enabled, rules: rules, paused: rules.paused == true && (rules.enabled && rules.connects || phone.blocking))
                     if phone.vpnError == nil { dismiss() }
                 }
             }.disabled(!valid || phone.savingRules)

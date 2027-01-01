@@ -20,6 +20,11 @@ char *TailmuxStart(char *config_path, int tun_fd, tailmux_settings_fn fn, void *
 /// Stops tailmux and waits for its tailnets to close.
 void TailmuxStop(void);
 void TailmuxRepair(void);
+
+/// How many seconds nothing has used the tailnets. An exit node counts as use,
+/// and so does the app while it is open.
+double TailmuxIdle(void);
+
 int TailmuxDemand(char *policy);
 
 /// Stops the Tailscale libraries from sending their logs to Tailscale.
@@ -30,6 +35,11 @@ void TailmuxDisableLogUploads(void);
 /// out. It is kept to two files of 256 KB: path and path.1.
 void TailmuxLogTo(char *path);
 void TailmuxLog(char *message);
+
+/// Applies a JSON Patch to a policy file and keeps its comments. An empty
+/// patch only reads it. Returns {"text", "json", "error"}, which the caller
+/// frees.
+char *TailmuxEditPolicy(char *text, char *patch);
 
 /// The packet tunnel's utun descriptor in this process, or -1.
 int TailmuxFindTunnelFD(void);

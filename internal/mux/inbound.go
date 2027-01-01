@@ -19,7 +19,7 @@ import (
 // tsnet calls this under its own lock, so it must not block: the dial
 // happens in the returned handler, after the peer's handshake is done.
 // A port with nothing on it accepts and then closes instead of refusing.
-func forwardInbound(_, dst netip.AddrPort) (func(net.Conn), bool) {
+func (t *Tailnet) forwardInbound(_, dst netip.AddrPort) (func(net.Conn), bool) {
 	return func(c net.Conn) {
 		defer c.Close()
 		up, err := dialLAN(dst.Port())
@@ -27,6 +27,11 @@ func forwardInbound(_, dst netip.AddrPort) (func(net.Conn), bool) {
 			return
 		}
 		defer up.Close()
+		t.traffic.inbound.Add(1)
+		defer func() {
+			t.traffic.touch()
+			t.traffic.inbound.Add(-1)
+		}()
 		pipe(c, c, up)
 	}, true
 }

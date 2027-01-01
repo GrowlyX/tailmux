@@ -200,7 +200,7 @@ struct TailnetFields: View {
                     Text("Login server").font(.footnote.weight(.medium)).foregroundStyle(Theme.fg)
                     Picker("Login server", selection: $custom) {
                         Text("Tailscale").tag(false)
-                        Text("Custom").tag(true)
+                        Text("Headscale").tag(true)
                     }
                     .pickerStyle(.segmented)
                     .accessibilityIdentifier("tn-server-kind")
@@ -212,6 +212,7 @@ struct TailnetFields: View {
                             .keyboardType(.URL)
                             .accessibilityIdentifier("tn-server")
                             .field()
+                        Text("Or another server that works with Tailscale's apps.").font(.caption).foregroundStyle(Theme.fg2)
                     }
                 }
                 .padding(12)

@@ -14,7 +14,7 @@ The app has four tabs:
   Below that, a card per tailnet with its switch, devices and traffic, then the
   exit node and the totals. On the iPhone, **Add** joins another tailnet. A
   tailnet's page has its IPs, subnet routes, policies, the Tailnet Lock signing
-  command, and logging out or removing it.
+  command, [managing it](#managing-a-tailnet), and logging out or removing it.
 - **Devices**: every device in every tailnet, with what it runs and when an
   offline one was last seen. Search by name, IP or system. Tap one to copy its
   name; hold it to copy an address or a route, or open it in Reach.
@@ -32,7 +32,7 @@ The app has four tabs:
 3. **Setup.** Pick "On this iPhone". The simulator also offers "On my Mac".
 4. On this iPhone:
    - **Add a tailnet**: a name (it becomes `host.<name>`), a login server
-     (Tailscale, or a custom URL for Headscale), and an optional auth key.
+     (Tailscale, or the address of a Headscale server), and an optional auth key.
    - **Install the VPN**: iOS asks you to allow adding a VPN configuration.
    - **Log in**: each tailnet without an auth key shows a **Log in** button
      that opens its login page. You can add more tailnets here.
@@ -54,6 +54,25 @@ the routes and DNS domains it wants, and the extension applies them with
 - the DNS domains tailmux answers.
 
 Everything else stays on the normal network, unless an exit node is picked.
+
+With an exit node, tailmux sends nothing around it: if the node goes away,
+requests fail. That holds only while the tunnel runs. The **Kill switch** on the
+exit node page covers most of the rest, by setting `includeAllNetworks` on the
+VPN. iOS then blocks the internet while the VPN connects. After the tunnel
+crashed it usually blocks too, even though it shows the VPN as off. Turn the VPN
+on again, or on and then off to go without it.
+
+That part isn't a guarantee. iOS lifts the block for a fraction of a second when
+the crashed session ends, and in one test crash it stayed open for at least two
+minutes. So with the kill switch the app also adds an On Demand rule that starts
+the VPN again at the next connection, unless you turned the VPN off in Tailmux.
+Rules of your own that turn the VPN off on a network still do.
+
+The local network stays reachable. The app sets this only while an exit node is
+on, since without one everything would be blocked, and each change reconnects
+the VPN. Turn it or the VPN off before you update the app.
+iOS can otherwise stay without any network until you restart the phone, a bug
+that [Mullvad describes](https://mullvad.net/en/blog/force-all-app-traffic-into-the-tunnel).
 
 The app sends private messages to its packet tunnel. If you skip VPN
 installation, it calls the same Go code in process. Neither mode opens
@@ -107,6 +126,53 @@ A file that arrives while the app is closed waits in the tunnel, and the Devices
 tab shows a badge once you open the app. There is no notification. Transfers run
 one at a time and stop when the VPN does. Files pass from disk to disk, so their
 size doesn't count towards the tunnel's memory limit.
+
+## Managing a tailnet
+
+If you are an admin of a tailnet, **Manage** on its page does what the server's
+admin console does, through its API. It asks for a key the first time:
+
+- **Tailscale**: an API access token, which can do all you can for up to 90
+  days, or an OAuth client, which does what its scopes allow and doesn't expire.
+  Make one under **Settings > Keys** or **Trust credentials** in the admin
+  console.
+- **Headscale**: an API key, or from 0.30 on an OAuth client.
+
+| | Tailscale | Headscale 0.30 | Headscale 0.29 |
+|---|---|---|---|
+| Devices: names, tags, routes, exit nodes, key expiry | yes | yes | yes |
+| Approving devices, device attributes | yes | yes, attributes read only | no |
+| Sharing devices | yes | no | no |
+| Users, auth keys, API keys | yes | yes | yes |
+| OAuth clients | yes, and federated identities | yes | no |
+| Logging in a device by its link | no | yes | yes |
+| Access controls: forms, tests, JSON editor | yes | yes | yes |
+| Preview of the rules for someone | yes | no | no |
+| Apps (app connectors), Services, DNS, logs, webhooks, posture, settings | yes | no | no |
+| Server health and version | no | yes, and its config | yes |
+
+Billing, and creating an access token, are only in Tailscale's console: its API
+doesn't have them.
+
+**Access controls** edits the one policy file of the tailnet. Policies, Tests
+and Definitions are forms for parts of it, and **JSON editor** is the whole
+file, with what changed before you save. The forms change only the lines they
+are about, so comments and layout stay, except inside an app capability you edit. A comment right above a rule shows as
+its note. If someone else saved the file in the meantime, the app says so
+and doesn't overwrite it. **Tests > Can it connect?** asks the server whether the
+policy lets a source reach a destination, without saving anything.
+
+**API** sends any other request and shows the answer.
+
+The key is in the Keychain for the app alone: the VPN extension and the widget
+can't read it, and it isn't in backups. It goes only to the server it was entered
+for, and redirects are not followed. The app asks before it uses a server without
+HTTPS. A tailnet that has logged in to another network since needs a new key. **Forget key** removes it from the phone. Revoke
+it on the server as well if you don't need it anymore.
+
+The forms edit the file in Go (`ios/core/internal/phone/policy.go`), which has
+a parser that keeps comments. `ios/scripts/test-admin.swift` checks the API client
+on a Mac with canned answers.
 
 ## Widget, Control Center and Shortcuts
 
@@ -187,6 +253,27 @@ bar app. `scripts/render-icon.swift` draws the app icon.
 
 What Apple's reviewers need is in [App Review](app-review.md).
 
+### Uploading to TestFlight and the App Store
+
+`ios/scripts/archive.sh` builds the core and the Release app, and checks the
+archive before anything leaves the Mac:
+
+```sh
+ios/scripts/archive.sh --check                  # unsigned, needs no team
+VERSION=0.1.0 ios/scripts/archive.sh            # signed, to ios/build/export
+VERSION=0.1.0 ios/scripts/archive.sh --upload   # signed, to App Store Connect
+```
+
+The last two need the team in `Signing.local.xcconfig` and an account in Xcode,
+or an App Store Connect API key in `ASC_KEY_PATH`, `ASC_KEY_ID` and
+`ASC_ISSUER_ID`. The app's record has to exist in App Store Connect first.
+
+App Store Connect refuses a build number it has seen for the same version, so
+each archive is numbered with the time in UTC. `BUILD_NUMBER` sets another.
+
+Apple only takes VPN apps from a team enrolled as an organization. A bundle ID
+can't change after the first upload, so settle it before then.
+
 ## End-to-end tests
 
 `ios/scripts/e2e.sh` runs the UI tests on a simulator against the
@@ -241,6 +328,14 @@ for Wi-Fi and cellular. Only On and Except On match Wi-Fi names exactly,
 one per line. Choose all tailnets or a subset per interface. Save and
 reconnect to use the new rules. A configured exit node also needs its
 own tailnet. Manual switches during an automatic session are temporary.
+
+**Disconnect when unused**, next to hostname detection, turns the VPN off
+once nothing has used a tailnet for 5, 15 or 30 minutes or an hour. Looking up
+a MagicDNS hostname turns it on again. It only applies on networks set to Do
+Nothing, since the other rules would reconnect at once. Open connections, file
+transfers, an exit node and the open app all count as use. While the VPN is
+off, other devices can't reach the phone, and addresses and tailmux's own
+`host.<tailnet>` names don't bring it back.
 
 If a rule excludes a newly added tailnet, the app saves it offline.
 Choose **Enable and sign in** to connect it for setup without editing the

@@ -10,7 +10,7 @@
 // simulator builds and unsigned builds work.
 
 DEVELOPMENT_TEAM =
-TAILMUX_BUNDLE_ID = dev.growlyx.tailmux.remote
-TAILMUX_APP_GROUP = group.dev.growlyx.tailmux
+TAILMUX_BUNDLE_ID = com.breezyindustries.tailmux
+TAILMUX_APP_GROUP = group.com.breezyindustries.tailmux
 
 #include? "Signing.local.xcconfig"

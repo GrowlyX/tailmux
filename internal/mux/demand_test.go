@@ -44,6 +44,12 @@ func TestDemandWake(t *testing.T) {
 	if m.WakeName("unrelated.example") || m.get("work").started || m.get("home").started {
 		t.Fatal("unexpected initial login")
 	}
+	m.used.Store(0)
+	m.get("work").traffic.used.Store(0)
+	m.WakeName("web." + n.Domain)
+	if m.IdleFor() > time.Minute {
+		t.Fatal("a lookup isn't use")
+	}
 	lab.Eventually(t, "wake work only", 40*time.Second, func() error {
 		if m.WakeName("web."+n.Domain) || m.get("work").Status().Peers == 0 {
 			return fmt.Errorf("waiting for work")

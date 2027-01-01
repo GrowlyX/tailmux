@@ -32,7 +32,7 @@ final class EndToEndTests: XCTestCase {
         sleep(pause)
         tap("add-another")
         type("tn-name", "bravo")
-        app.buttons["Custom"].tap()
+        app.buttons["Headscale"].tap()
         type("tn-server", bravo)
         tap("sheet-add")
         XCTAssertTrue(wait(element("signin-bravo"), labelContains: " online", timeout: 60), "bravo connects")
@@ -137,7 +137,7 @@ final class EndToEndTests: XCTestCase {
         XCTAssertTrue(element("no-tailnets").waitForExistence(timeout: 20), "tailmux starts without tailnets")
         tap("add-tailnet")
         type("tn-name", "bravo")
-        app.buttons["Custom"].tap()
+        app.buttons["Headscale"].tap()
         type("tn-server", bravo)
         tap("sheet-add")
         XCTAssertTrue(element("sheet-add").waitForNonExistence(timeout: 20), "the sheet closes")
@@ -197,7 +197,7 @@ final class EndToEndTests: XCTestCase {
 
         // The first tailnet: alpha, on the lab's control server.
         type("tn-name", "alpha")
-        app.buttons["Custom"].tap()
+        app.buttons["Headscale"].tap()
         type("tn-server", alpha)
         if !shieldsUp {
             let shields = app.switches["tn-shields"]

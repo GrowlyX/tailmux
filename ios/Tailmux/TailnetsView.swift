@@ -185,6 +185,20 @@ struct TailnetDetailView: View {
                             .padding(.horizontal, 12).padding(.bottom, 4)
                     }
                 }
+                Pane {
+                    Card {
+                        NavigationLink { AdminGate(tailnet: name) } label: {
+                            HStack {
+                                SettingLabel("Manage", "Devices, users, access and more, if you're an admin.")
+                                Spacer()
+                                Chevron()
+                            }
+                            .row()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("manage")
+                    }
+                }
                 if let lock = t.lock, lock.enabled, !lock.signed {
                     Pane("Tailnet Lock") {
                         Card {
