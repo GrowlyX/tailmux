@@ -108,6 +108,39 @@ func TestJoinedLabel(t *testing.T) {
 	}
 }
 
+func TestChangePolicy(t *testing.T) {
+	cfg := &mux.Config{StateDir: t.TempDir(), Tailnets: []mux.TailnetConfig{{Name: "café", ShieldsUp: true}}}
+	if err := cfg.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	path := cfg.StateDir + "/config.json"
+	if err := cfg.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	m := mux.New(cfg, mux.Options{MemStore: true})
+	defer m.Close()
+	m.ConfigPath = path
+	if err := m.SetEnabled(t.Context(), "café", false); err != nil {
+		t.Fatal(err)
+	}
+	for body, want := range map[string]int{
+		`{"shields_up":false,"peer_only":true}`: http.StatusOK,
+		`{"control_url":"https://example.org"}`: http.StatusBadRequest,
+	} {
+		msg, _ := json.Marshal(request{Method: "PATCH", Path: "tailnets/café", Body: json.RawMessage(body)})
+		if got := Dispatch(t.Context(), m, msg); got.Status != want {
+			t.Errorf("%s: %d %s", body, got.Status, got.Body)
+		}
+	}
+	saved, err := mux.LoadConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tn := saved.Tailnets[0]; tn.ShieldsUp || !tn.PeerOnly || tn.ControlURL != "" {
+		t.Errorf("saved %+v", tn)
+	}
+}
+
 func TestUnsafeLabels(t *testing.T) {
 	for _, name := range []string{"", "a.b", "a/b", `a\b`, "a%2fb", "a?b", "a#b", "a b", "a\tb", "a\x00b", "a\u00a0b"} {
 		if validLabel.MatchString(name) || allowed.MatchString("DELETE tailnets/"+name) || allowed.MatchString("POST tailnets/"+name+"/enable") {

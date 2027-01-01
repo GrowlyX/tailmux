@@ -17,7 +17,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -127,7 +126,6 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 			starting.stop()
 		}
 	}()
-	log.SetOutput(io.Discard) // Login links must stay out of shared files.
 	m := mux.New(cfg, mux.Options{ResolveAuthKey: lookupKey})
 	m.ConfigPath = path
 	inst.m = m
@@ -152,7 +150,9 @@ func start(path string, fd int, apply func(tun.Settings)) (inst *instance, err e
 			return nil, err
 		}
 		file := os.NewFile(uintptr(owned), "utun")
-		dev, err := wgtun.CreateTUNFromFile(file, cfg.TUN.MTU)
+		// No MTU: iOS refuses to let an app set it. It comes with the
+		// tunnel's network settings instead.
+		dev, err := wgtun.CreateTUNFromFile(file, 0)
 		if err != nil {
 			file.Close()
 			return nil, fmt.Errorf("packet tunnel: %w", err)

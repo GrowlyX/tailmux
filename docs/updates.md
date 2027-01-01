@@ -6,7 +6,10 @@ one, it installs it the same way you installed tailmux:
 
 - **macOS app** (the cask or the `.dmg`): the [app](menubar.md) checks, not
   the daemon. [Sparkle](https://sparkle-project.org) verifies the download and
-  replaces the whole app, with the daemon and CLI inside.
+  replaces the whole app, with the daemon and CLI inside. The service runs
+  from its own copy, which only root can change. It takes over the app's new
+  daemon if that is signed like the one it runs. A build you signed yourself
+  needs `sudo tailmux service install` again.
 - **Homebrew formula**: `brew upgrade growlyx/tap/tailmux` (which refreshes the
   tap first), run as the user who owns Homebrew even when the daemon runs as
   root.

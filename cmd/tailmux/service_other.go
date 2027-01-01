@@ -16,6 +16,8 @@ func systemConfigPath() string {
 
 func privileged() bool { return os.Geteuid() == 0 }
 
+func serviceInstalled() bool { return false }
+
 func serviceInstall() error {
 	return fmt.Errorf("no service support on this system")
 }
