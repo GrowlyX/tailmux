@@ -132,6 +132,11 @@ func (t *TailnetConfig) checkInbound() error {
 	return nil
 }
 
+// ErrNoTailnets is Normalize's error for a config that is fine except
+// that it has no tailnets. Defaults are filled in, so a caller that can
+// add tailnets later may use the config anyway.
+var ErrNoTailnets = errors.New("config: no tailnets")
+
 func LoadConfig(path string) (*Config, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -181,9 +186,6 @@ func (c *Config) Normalize() error {
 	}
 	if p, err := netip.ParsePrefix(c.TUN.Range); err != nil || !p.Addr().Is4() || p.Bits() > 24 {
 		return fmt.Errorf("config: tun.fake_range %q must be an IPv4 prefix of /24 or larger", c.TUN.Range)
-	}
-	if len(c.Tailnets) == 0 {
-		return fmt.Errorf("config: no tailnets")
 	}
 	seen, states := map[string]bool{}, map[string]string{}
 	for i := range c.Tailnets {
@@ -235,6 +237,9 @@ func (c *Config) Normalize() error {
 		case e.Node == "":
 			return fmt.Errorf("config: exit_node: no node")
 		}
+	}
+	if len(c.Tailnets) == 0 {
+		return ErrNoTailnets
 	}
 	return nil
 }

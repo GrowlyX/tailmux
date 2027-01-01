@@ -35,10 +35,21 @@ type Tailnet struct {
 	onChange     func()
 	traffic      traffic
 	disabled     atomic.Bool
+	paused       atomic.Pointer[string] // why Mux.PauseOne shut it down; nil when it didn't
 
-	startMu   sync.Mutex // serializes initialization and cleanup
-	started   bool       // tsnet cleans up its own failed Start
+	startMu   sync.Mutex  // serializes initialization and cleanup
+	started   bool        // tsnet cleans up its own failed Start
+	up        atomic.Bool // start finished; before that srv.Dial would start the node itself
+	closed    bool        // it must not start any more: another node may have its login
+	stopWatch context.CancelFunc
 	refreshMu sync.Mutex // serializes refresh so stale snapshots cannot overwrite newer state
+
+	// The devices are read again only when they may have changed: see
+	// refreshLocked.
+	watching   atomic.Bool // the IPN bus is connected
+	peersStale atomic.Bool // it said something since the devices were read
+	peersRead  time.Time   // when they were read; guarded by refreshMu
+	peerReads  int         // how often, for tests; guarded by refreshMu
 
 	mu      sync.Mutex
 	snap    Snapshot
@@ -123,6 +134,12 @@ func (t *Tailnet) logf(format string, args ...any) {
 func (t *Tailnet) start(ctx context.Context) error {
 	t.startMu.Lock()
 	defer t.startMu.Unlock()
+	if t.closed {
+		return fmt.Errorf("%s: %w", t.cfg.Name, net.ErrClosed)
+	}
+	if t.up.Load() {
+		return nil
+	}
 	if err := t.srv.Start(); err != nil {
 		return fmt.Errorf("%s: %w", t.cfg.Name, err)
 	}
@@ -150,8 +167,57 @@ func (t *Tailnet) start(ctx context.Context) error {
 	if _, err := lc.EditPrefs(ctx, prefs); err != nil {
 		return fmt.Errorf("%s: set prefs: %w", t.cfg.Name, err)
 	}
+	t.up.Store(true)
+	ctx, t.stopWatch = context.WithCancel(ctx)
 	go t.watch(ctx)
 	return nil
+}
+
+// peersEvery is how often refresh reads the devices when the IPN bus has
+// been quiet, in case a change to them ever comes without a message.
+const peersEvery = 30 * time.Second
+
+// startWait is how long a tailnet may take to connect before the next one
+// starts anyway (Options.Room), and settleWait how long the next
+// one waits after that, for the netmaps that follow the first.
+const (
+	startWait  = 5 * time.Second
+	settleWait = 500 * time.Millisecond
+)
+
+// settle waits until the node has connected and taken in its first
+// netmaps. It doesn't wait for a node that waits for someone (a login, an
+// approval, a Tailnet Lock signature) or is off, nor longer than startWait.
+func (t *Tailnet) settle(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, startWait)
+	defer cancel()
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for !t.Snapshot().Running {
+		t.mu.Lock()
+		waits := t.authURL != "" || t.state == ipn.NeedsMachineAuth.String() || t.stopErr != "" || t.lock.needsSignature()
+		t.mu.Unlock()
+		if waits || !t.Enabled() {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(settleWait):
+	}
+}
+
+// client is the node's local API, or nil if the node hasn't started. It
+// waits for a start in progress.
+func (t *Tailnet) client() *local.Client {
+	t.startMu.Lock()
+	defer t.startMu.Unlock()
+	return t.lc
 }
 
 // watch refreshes the snapshot whenever the IPN bus says something
@@ -171,8 +237,13 @@ func (t *Tailnet) watch(ctx context.Context) {
 			for {
 				n, err := w.Next()
 				if err != nil {
+					t.watching.Store(false)
 					break
 				}
+				// Whatever it says, the devices may have changed. Before
+				// watching, so that a refresh in between reads them.
+				t.peersStale.Store(true)
+				t.watching.Store(true)
 				if n.BrowseToURL != nil && *n.BrowseToURL != "" {
 					t.logf("login required: %s", *n.BrowseToURL)
 				}
@@ -216,7 +287,7 @@ func (t *Tailnet) watch(ctx context.Context) {
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	for {
-		t.refresh(ctx)
+		t.update(ctx, false)
 		select {
 		case <-ctx.Done():
 			return
@@ -227,24 +298,81 @@ func (t *Tailnet) watch(ctx context.Context) {
 	}
 }
 
-func (t *Tailnet) refresh(ctx context.Context) {
+// refresh reads the node's state again, devices included.
+func (t *Tailnet) refresh(ctx context.Context) { t.update(ctx, true) }
+
+// update is refresh that, without readPeers, reads the devices only if
+// they may have changed.
+func (t *Tailnet) update(ctx context.Context, readPeers bool) {
 	t.refreshMu.Lock()
-	changed := t.refreshLocked(ctx)
+	changed := t.refreshLocked(ctx, readPeers)
 	t.refreshMu.Unlock()
 	if changed && t.onChange != nil {
 		t.onChange()
 	}
 }
 
-func (t *Tailnet) refreshLocked(ctx context.Context) bool {
+// peersGate lets one tailnet at a time read its devices. While a node
+// answers, it holds every device's status three times: as structs, as JSON
+// and as indented JSON, about 5 MB for 1000 devices. Tailnets connect
+// together, so without the gate their reads coincided, and that sum was
+// the most memory the process ever used.
+var peersGate sync.Mutex
+
+// refreshLocked reads the node's state. The devices are most of it: for a
+// large tailnet the node writes megabytes of JSON to list them. So unless
+// readPeers asks, it keeps the devices it has while the IPN bus is
+// connected and quiet, the backend state is the one it knew, and they were
+// read less than peersEvery ago. The bus sends a message for every netmap,
+// for each device that joins, leaves or changes, and when one goes online
+// or offline.
+func (t *Tailnet) refreshLocked(ctx context.Context, readPeers bool) bool {
+	// Cleared before reading: a message that comes meanwhile counts for
+	// the next refresh.
+	stale := t.peersStale.Swap(false)
+	age := time.Since(t.peersRead)
+	readPeers = readPeers || stale || !t.watching.Load() || age < 0 || age >= peersEvery
+	if readPeers {
+		peersGate.Lock() // before the timeout starts: waiting isn't the node being slow
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	st, err := t.lc.Status(ctx)
+	t.mu.Lock()
+	known, state := t.snap.Peers, t.state
+	t.mu.Unlock()
+	var peers []Peer
+	read := func() (*nodeStatus, error) {
+		peers = make([]Peer, 0, len(known))
+		return t.status(ctx, func(ps *peerStatus) { peers = append(peers, t.peer(ps)) })
+	}
+	var st *nodeStatus
+	var err error
+	if readPeers {
+		st, err = read()
+		peersGate.Unlock()
+	} else if st, err = t.status(ctx, nil); err == nil && st.BackendState != state {
+		// The state changed and the bus hasn't said so yet.
+		readPeers = true
+		peersGate.Lock()
+		st, err = read()
+		peersGate.Unlock()
+	}
 	if err != nil {
+		if readPeers {
+			t.peersStale.Store(true)
+		}
 		t.mu.Lock()
 		t.err = err.Error()
 		t.mu.Unlock()
 		return false
+	}
+	if readPeers {
+		// The wall clock: the other one stops while the machine sleeps.
+		t.peersRead = time.Now().Round(0)
+		t.peerReads++
+		slices.SortFunc(peers, func(a, b Peer) int { return strings.Compare(a.FQDN, b.FQDN) })
+	} else {
+		peers = known // shared with the router: not to be changed
 	}
 	noteNoLogsFromControl()
 	snap := Snapshot{PeerOnly: t.cfg.PeerOnly, Name: t.cfg.Name, Priority: t.priority, Running: st.BackendState == ipn.Running.String() && t.Enabled()}
@@ -270,38 +398,12 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 	t.mu.Lock()
 	wasActive := t.snap.Running || t.snap.Reconnecting
 	t.mu.Unlock()
-	snap.Reconnecting = !snap.Running && t.Enabled() && wasActive && st.BackendState == ipn.Starting.String()
+	snap.Reconnecting = !snap.Running && t.Enabled() && wasActive && (st.BackendState == ipn.Starting.String() || st.BackendState == ipn.NoState.String())
 	if st.CurrentTailnet != nil {
 		snap.Suffix = strings.Trim(st.CurrentTailnet.MagicDNSSuffix, ".")
 	}
-	for _, ps := range st.Peer {
-		p := Peer{
-			FQDN:   strings.TrimSuffix(ps.DNSName, "."),
-			IPs:    ps.TailscaleIPs,
-			Online: ps.Online,
-			OS:     ps.OS,
-		}
-		p.Name, _, _ = strings.Cut(p.FQDN, ".")
-		if p.Name == "" {
-			p.Name = strings.ToLower(ps.HostName)
-		}
-		// Mullvad's nodes don't report presence, and there are hundreds.
-		if !p.Online && !p.IsMullvad() {
-			p.LastSeen = ps.LastSeen
-		}
-		p.ID = string(ps.ID)
-		p.Exit = ps.ExitNodeOption
-		if l := ps.Location; l != nil {
-			p.Location = Location{Country: l.Country, CountryCode: l.CountryCode, City: l.City, CityCode: l.CityCode, Priority: l.Priority}
-		}
-		if !t.cfg.PeerOnly && ps.PrimaryRoutes != nil {
-			for _, r := range ps.PrimaryRoutes.All() {
-				if r.Bits() > 0 { // skip exit-node default routes
-					p.Routes = append(p.Routes, r)
-				}
-			}
-		}
-		snap.Peers = append(snap.Peers, p)
+	if len(peers) > 0 {
+		snap.Peers = peers
 	}
 	splitRes := map[string][]netip.AddrPort{}
 	extraRecs := map[string][]netip.Addr{}
@@ -339,17 +441,18 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 		}
 	}
 
-	slices.SortFunc(snap.Peers, func(a, b Peer) int { return strings.Compare(a.FQDN, b.FQDN) })
 	slices.Sort(snap.SplitDNS)
 
 	t.mu.Lock()
-	if snap.Running && !dnsOK {
-		// A slow DNS-config fetch shouldn't drop split-DNS routing;
-		// keep the last known config until the next refresh.
-		snap.SplitDNS, splitRes, extraRecs = t.snap.SplitDNS, t.splitRes, t.extraRecs
-	}
 	if snap.Running && !dnsOK || snap.Reconnecting {
+		// Neither a slow DNS-config fetch nor a reconnect should drop
+		// split-DNS routing; keep the last known config until the next refresh.
+		snap.SplitDNS, splitRes, extraRecs = t.snap.SplitDNS, t.splitRes, t.extraRecs
 		snap.OverrideDNS = t.snap.OverrideDNS
+	}
+	if snap.Reconnecting && len(snap.Peers) == 0 {
+		// A new node (SetPolicy) has no netmap yet.
+		snap.Peers, snap.Suffix = t.snap.Peers, t.snap.Suffix
 	}
 	changed := !snapEqual(t.snap, snap)
 	t.snap = snap
@@ -376,6 +479,37 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 		t.syncServe(ctx, strings.TrimSuffix(st.Self.DNSName, "."))
 	}
 	return changed
+}
+
+// peer is one device of the status as the router sees it.
+func (t *Tailnet) peer(ps *peerStatus) Peer {
+	p := Peer{
+		FQDN:   strings.TrimSuffix(ps.DNSName, "."),
+		IPs:    ps.TailscaleIPs,
+		Online: ps.Online,
+		ID:     ps.ID,
+		Exit:   ps.ExitNodeOption,
+		OS:     ps.OS,
+	}
+	p.Name, _, _ = strings.Cut(p.FQDN, ".")
+	if p.Name == "" {
+		p.Name = strings.ToLower(ps.HostName)
+	}
+	// Mullvad's nodes don't report presence, and there are hundreds.
+	if !p.Online && !p.IsMullvad() {
+		p.LastSeen = ps.LastSeen
+	}
+	if l := ps.Location; l != nil {
+		p.Location = Location{Country: l.Country, CountryCode: l.CountryCode, City: l.City, CityCode: l.CityCode, Priority: l.Priority}
+	}
+	if !t.cfg.PeerOnly {
+		for _, r := range ps.PrimaryRoutes {
+			if r.Bits() > 0 { // skip exit-node default routes
+				p.Routes = append(p.Routes, r)
+			}
+		}
+	}
+	return p
 }
 
 // syncExitNode points the node's exit node preference at exitWant (or
@@ -453,7 +587,7 @@ func (t *Tailnet) setExitNode(ctx context.Context, spec string) {
 	t.mu.Lock()
 	t.exitWant = spec
 	t.mu.Unlock()
-	if t.lc != nil {
+	if t.client() != nil {
 		t.refresh(ctx)
 	}
 }
@@ -478,8 +612,18 @@ func (t *Tailnet) exitReady() (bool, string) {
 	return true, ""
 }
 
+// snapEqual and peerEqual compare every field: TestSnapEqual fails for one
+// they miss.
 func snapEqual(a, b Snapshot) bool {
-	return fmt.Sprintf("%v", a) == fmt.Sprintf("%v", b)
+	return a.PeerOnly == b.PeerOnly && a.Name == b.Name && a.Priority == b.Priority && a.Suffix == b.Suffix &&
+		a.Running == b.Running && a.OverrideDNS == b.OverrideDNS && a.Reconnecting == b.Reconnecting &&
+		slices.Equal(a.SplitDNS, b.SplitDNS) && slices.EqualFunc(a.Peers, b.Peers, peerEqual)
+}
+
+func peerEqual(a, b Peer) bool {
+	return a.Name == b.Name && a.FQDN == b.FQDN && a.Online == b.Online && a.ID == b.ID && a.Exit == b.Exit &&
+		a.OS == b.OS && a.LastSeen.Equal(b.LastSeen) && a.Location == b.Location &&
+		slices.Equal(a.IPs, b.IPs) && slices.Equal(a.Routes, b.Routes)
 }
 
 // errStopsTailnet reports whether an IPN ErrMessage in n comes with the
@@ -500,8 +644,14 @@ func (t *Tailnet) Snapshot() Snapshot {
 }
 
 func (t *Tailnet) Dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	if err := t.pausedErr(); err != nil {
+		return nil, err
+	}
 	if !t.Enabled() {
 		return nil, fmt.Errorf("tailnet %s is disabled", t.cfg.Name)
+	}
+	if err := t.notUp(); err != nil {
+		return nil, err
 	}
 	c, err := t.srv.Dial(ctx, network, addr)
 	if err != nil {
@@ -514,6 +664,9 @@ func (t *Tailnet) Dial(ctx context.Context, network, addr string) (net.Conn, err
 // Ping sends an ICMP echo through the tailnet (to a peer or anything
 // behind a subnet router) and waits for the answer.
 func (t *Tailnet) Ping(ctx context.Context, ip netip.Addr) error {
+	if err := t.notUp(); err != nil {
+		return err
+	}
 	res, err := t.lc.Ping(ctx, ip, tailcfg.PingICMP)
 	if err != nil {
 		return err
@@ -526,13 +679,26 @@ func (t *Tailnet) Ping(ctx context.Context, ip netip.Addr) error {
 
 func (t *Tailnet) Enabled() bool { return !t.disabled.Load() }
 
+// notUp is the error for using the node before start has finished. Names and
+// pings can come before that: a tailnet's alias is routed to it whatever its
+// state.
+func (t *Tailnet) notUp() error {
+	if err := t.pausedErr(); err != nil {
+		return err
+	}
+	if t.up.Load() {
+		return nil
+	}
+	return fmt.Errorf("tailnet %s is not running", t.cfg.Name)
+}
+
 func (t *Tailnet) setEnabled(ctx context.Context, on bool) error {
 	t.disabled.Store(!on)
 	t.mu.Lock()
 	t.stopErr, t.lastErr = "", "" // if it stops again, the backend says why again
 	t.mu.Unlock()
-	if t.lc != nil {
-		if _, err := t.lc.EditPrefs(ctx, &ipn.MaskedPrefs{
+	if lc := t.client(); lc != nil {
+		if _, err := lc.EditPrefs(ctx, &ipn.MaskedPrefs{
 			Prefs:          ipn.Prefs{WantRunning: on},
 			WantRunningSet: true,
 		}); err != nil {
@@ -589,11 +755,17 @@ func (t *Tailnet) logout(ctx context.Context) error {
 // a resolver that only exists inside the tailnet.
 // Everything else (MagicDNS, ExtraRecords) uses the node's resolver.
 func (t *Tailnet) Resolve(ctx context.Context, name string) ([]netip.Addr, error) {
+	if err := t.pausedErr(); err != nil {
+		return nil, err
+	}
 	if ips := t.extraRecord(name); len(ips) > 0 {
 		return ips, nil
 	}
 	if res := t.Resolvers(name); len(res) > 0 {
 		return t.resolveVia(ctx, name, res)
+	}
+	if err := t.notUp(); err != nil {
+		return nil, err
 	}
 	var out []netip.Addr
 	var firstErr error
@@ -692,6 +864,9 @@ func (t *Tailnet) resolveVia(ctx context.Context, name string, resolvers []netip
 // tailnet.
 func (t *Tailnet) DialResolver(ctx context.Context, network string, ap netip.AddrPort) (net.Conn, error) {
 	if t.owns(ap.Addr()) {
+		if err := t.notUp(); err != nil {
+			return nil, err
+		}
 		return t.srv.Dial(ctx, network, ap.String())
 	}
 	return DialDirect(ctx, network, ap)
@@ -718,6 +893,9 @@ func (t *Tailnet) QueryDNS(ctx context.Context, name string, qt dnsmessage.Type)
 	s, ok := queryDNSTypes[qt]
 	if !ok {
 		return nil, ErrUnsupportedQuery
+	}
+	if err := t.notUp(); err != nil {
+		return nil, err
 	}
 	b, _, err := t.lc.QueryDNS(ctx, name, s)
 	return b, err
@@ -813,12 +991,18 @@ type TailnetStatus struct {
 	Lock *LockStatus `json:"lock,omitempty"`
 	// ServeError says why the config's serve entries aren't applied.
 	ServeError string `json:"serve_error,omitempty"`
+	// Paused says why tailmux shut the tailnet down by itself. Enabling
+	// it starts it again.
+	Paused string `json:"paused,omitempty"`
 }
 
 func (t *Tailnet) Status() TailnetStatus {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s := TailnetStatus{Name: t.cfg.Name, Enabled: t.Enabled(), State: t.state, AuthURL: t.authURL, Suffix: t.snap.Suffix, SplitDNS: t.snap.SplitDNS, Error: t.err, Lock: t.lock, ServeError: t.serveErr}
+	if why := t.paused.Load(); why != nil {
+		s.Paused = *why
+	}
 	if s.Error == "" {
 		// The backend can say Running for a while after it has decided
 		// to stop, so show this whatever the state.
@@ -845,8 +1029,12 @@ func (t *Tailnet) Status() TailnetStatus {
 func (t *Tailnet) close() error {
 	t.startMu.Lock()
 	defer t.startMu.Unlock()
+	t.closed = true
 	if !t.started {
 		return nil
+	}
+	if t.stopWatch != nil {
+		t.stopWatch() // or it would keep the closed node in memory
 	}
 	return t.srv.Close()
 }

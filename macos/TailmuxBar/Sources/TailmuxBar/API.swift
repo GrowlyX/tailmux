@@ -33,7 +33,10 @@ struct TailnetStatus: Decodable, Identifiable {
     var routes: [String]?
     var error: String?
     var lock: LockStatus?
+    var paused: String?
 
+    /// tailmux shut it down by itself, on the iPhone when memory runs out.
+    var isPaused: Bool { !enabled && !(paused ?? "").isEmpty }
     /// Tailnet Lock is on and nobody has signed this device yet: it's
     /// logged in, but the tailnet's devices ignore it.
     var needsSignature: Bool { lock.map { $0.enabled && !$0.signed } ?? false }
@@ -216,6 +219,12 @@ struct API {
     }()
 
     func get<T: Decodable>(_ path: String, as: T.Type) async throws -> T {
+        #if os(iOS)
+        if base == Shared.apiURL {
+            let data = try await PhoneTransport.request("GET", path)
+            return try decode(data, as: T.self)
+        }
+        #endif
         let (data, resp) = try await API.session.data(from: base.appendingPathComponent(path))
         try check(resp, data)
         return try API.decoder.decode(T.self, from: data)
@@ -232,6 +241,9 @@ struct API {
     /// Sends a changing request (always with X-Tailmux) and returns the body.
     @discardableResult
     func send(_ method: String, _ path: String, json: [String: Any]? = nil) async throws -> Data {
+        #if os(iOS)
+        if base == Shared.apiURL { return try await PhoneTransport.request(method, path, json: json) }
+        #endif
         var req = URLRequest(url: base.appendingPathComponent(path))
         req.httpMethod = method
         req.setValue("1", forHTTPHeaderField: "X-Tailmux")
@@ -249,11 +261,7 @@ struct API {
     }
 
     func setEnabled(_ name: String, _ on: Bool) async throws {
-        var req = URLRequest(url: base.appendingPathComponent("tailnets/\(name)/\(on ? "enable" : "disable")"))
-        req.httpMethod = "POST"
-        req.setValue("1", forHTTPHeaderField: "X-Tailmux")
-        let (data, resp) = try await API.session.data(for: req)
-        try check(resp, data)
+        try await send("POST", "tailnets/\(name)/\(on ? "enable" : "disable")")
     }
 
     /// Picks an exit node, or turns it off with nil. Applies live.

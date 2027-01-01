@@ -1,0 +1,270 @@
+import Foundation
+import NetworkExtension
+import Observation
+import TailmuxCore
+
+/// Where the tailnets live.
+enum RunMode: String {
+    /// tailmux runs on this iPhone, in its VPN.
+    case phone
+    /// A Mac (or any machine) runs tailmux; the app is its remote.
+    case mac
+}
+
+/// The phone's own tailmux: the VPN that runs it, or, where there's no
+/// VPN (the simulator, or before it's installed), a copy in the app.
+@MainActor @Observable
+final class Phone {
+    private(set) var rules = DemandRules()
+    /// iOS starts and stops the VPN by itself. False while another app's VPN
+    /// is selected.
+    private(set) var onDemand = false
+    private(set) var savingRules = false
+    var vpnInstalled = false
+    var vpnStatus: NEVPNStatus = .invalid
+    var vpnError: String?
+    /// The VPN can't be installed here (simulator, or no entitlement).
+    var vpnUnavailable = false
+    var inAppRunning = false
+    var inAppError: String?
+
+    private var manager: NETunnelProviderManager?
+    private var observer: NSObjectProtocol?
+
+    var vpnConnected: Bool { vpnStatus == .connected }
+    /// On, or about to be.
+    var vpnOn: Bool { [.connected, .connecting, .reasserting].contains(vpnStatus) }
+
+    /// Where the phone's tailmux runs right now.
+    var where_: String {
+        if vpnInstalled {
+            switch vpnStatus {
+            case .connected: return "VPN on"
+            case .connecting, .reasserting: return "VPN connecting"
+            case .disconnecting: return "VPN stopping"
+            default: return "VPN off"
+            }
+        }
+        return inAppRunning ? "In the app" : "Stopped"
+    }
+
+    // MARK: VPN
+
+    func loadVPN() async {
+        do {
+            manager = try await VPNSwitch.manager()
+            vpnInstalled = manager != nil
+            watch()
+        } catch {
+            vpnUnavailable = true
+            vpnError = error.localizedDescription
+        }
+    }
+
+    /// Picks up changes made outside the app.
+    func reloadVPN() async {
+        guard vpnInstalled, !savingRules else { return }
+        await loadVPN()
+    }
+
+    /// Adds tailmux to Settings › VPN. iOS asks the user to allow it.
+    func installVPN() async -> Bool {
+        vpnError = nil
+        let m = manager ?? NETunnelProviderManager()
+        let proto = NETunnelProviderProtocol()
+        proto.providerBundleIdentifier = Shared.tunnelBundleID
+        proto.serverAddress = "Every tailnet, at once"
+        m.protocolConfiguration = proto
+        m.localizedDescription = "tailmux"
+        m.isEnabled = true
+        do {
+            try await m.saveToPreferences()
+            try await m.loadFromPreferences()
+        } catch {
+            vpnError = Phone.describe(error)
+            vpnUnavailable = true
+            return false
+        }
+        manager = m
+        vpnInstalled = true
+        watch()
+        // The tunnel and the app can't both run tailmux on the same state.
+        stopInApp()
+        return true
+    }
+
+    func connectVPN() {
+        guard let manager else { return }
+        vpnError = nil
+        stopInApp()
+        Task {
+            do {
+                // iOS has one VPN selected at a time: turning on another
+                // app's deselects this one, and it won't start until it is
+                // selected again.
+                try await manager.loadFromPreferences()
+                if !manager.isEnabled {
+                    manager.isEnabled = true
+                    try await manager.saveToPreferences()
+                    try await manager.loadFromPreferences()
+                }
+                watch() // the rules count again
+                if rules.paused == true { await setOnDemand(true) }
+                try manager.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)])
+                VPNSwitch.paused = false
+            } catch {
+                vpnError = Phone.describe(error)
+            }
+        }
+    }
+
+    func disconnectVPN() {
+        guard !savingRules else { return }
+        VPNSwitch.paused = true
+        if onDemand && rules.connects {
+            Task {
+                await setOnDemand(true, paused: true)
+                if vpnError == nil { manager?.connection.stopVPNTunnel() }
+            }
+        } else {
+            manager?.connection.stopVPNTunnel()
+        }
+    }
+
+    /// Paused rules apply again once the user turns the VPN on.
+    func setOnDemand(_ enabled: Bool, rules edited: DemandRules? = nil, paused: Bool = false) async {
+        guard let manager, !savingRules else { return }
+        savingRules = true
+        defer { savingRules = false }
+        vpnError = nil
+        do {
+            var next = edited ?? rules
+            next.enabled = enabled
+            next.paused = paused ? true : nil
+            guard let proto = manager.protocolConfiguration as? NETunnelProviderProtocol else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            var config = proto.providerConfiguration ?? [:]
+            config["rules"] = try JSONEncoder().encode(next)
+            proto.providerConfiguration = config
+            manager.protocolConfiguration = proto
+            manager.onDemandRules = enabled ? next.vpnRules() : []
+            manager.isOnDemandEnabled = enabled
+            // iOS skips the rules of a VPN that isn't selected. Changing rules
+            // that were on already doesn't take over from another VPN.
+            if enabled, !rules.enabled { manager.isEnabled = true }
+            try await manager.saveToPreferences()
+            try await manager.loadFromPreferences()
+            watch()
+            if onDemand && !paused { VPNSwitch.paused = false }
+        } catch {
+            vpnError = Self.describe(error)
+            await loadVPN()
+        }
+    }
+
+    func removeVPN() async {
+        try? await manager?.removeFromPreferences()
+        PhoneTransport.session = nil
+        manager = nil
+        vpnInstalled = false
+        vpnStatus = .invalid
+        Kind.reload()
+    }
+
+    private func watch() {
+        rules = DemandRules.load(manager?.protocolConfiguration)
+        rules.enabled = manager?.isOnDemandEnabled == true
+        onDemand = rules.enabled && manager?.isEnabled == true
+        vpnStatus = manager?.connection.status ?? .invalid
+        PhoneTransport.session = manager?.connection as? NETunnelProviderSession
+        guard observer == nil else { return }
+        observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let before = self.vpnStatus
+                self.vpnStatus = self.manager?.connection.status ?? .invalid
+                Kind.reload()
+                if [.connecting, .connected].contains(self.vpnStatus) { self.vpnError = nil }
+                if self.vpnStatus == .disconnected, before != .disconnected { self.explainStop() }
+            }
+        }
+    }
+
+    /// Shows why the tunnel stopped, if something went wrong: starting it
+    /// only fails later, in the extension.
+    private func explainStop() {
+        manager?.connection.fetchLastDisconnectError { [weak self] error in
+            guard let error else { return }
+            let text = error.localizedDescription
+            Task { @MainActor in
+                if self?.vpnStatus == .disconnected { self?.vpnError = text }
+            }
+        }
+    }
+
+    static func describe(_ error: Error) -> String {
+        let ns = error as NSError
+        if ns.domain == NEVPNErrorDomain, let code = NEVPNError.Code(rawValue: ns.code) {
+            switch code {
+            case .configurationReadWriteFailed, .configurationInvalid:
+                return "This build can't add a VPN: it needs the Network Extension entitlement, and the simulator can't run VPNs."
+            case .configurationDisabled: return "The VPN is turned off in Settings."
+            case .connectionFailed: return "The VPN couldn't start."
+            default: break
+            }
+        }
+        return error.localizedDescription
+    }
+
+    // MARK: in the app
+
+    /// Runs tailmux inside the app: tailnets work for the app itself (the
+    /// Reach tab, the device list) but not for other apps.
+    func startInApp() {
+        guard !inAppRunning, PhoneConfig.exists else { return }
+        inAppError = nil
+        LogUploads.apply()
+        DiagnosticLog.open()
+        DiagnosticLog.write("app: starting tailmux in the app")
+        do { try PhoneConfig.migrate() } catch { inAppError = error.localizedDescription; return }
+        let err = Shared.configURL.path.withCString { TailmuxStart(UnsafeMutablePointer(mutating: $0), -1, nil, nil) }
+        if let err {
+            inAppError = String(cString: err)
+            free(err)
+            return
+        }
+        inAppRunning = true
+    }
+
+    func stopInApp() {
+        guard inAppRunning else { return }
+        TailmuxStop()
+        inAppRunning = false
+    }
+
+    /// Starts tailmux wherever it should run: the VPN if it's installed,
+    /// the app otherwise.
+    func ensureRunning() {
+        guard PhoneConfig.exists else { return }
+        if vpnInstalled {
+            guard !onDemand, !VPNSwitch.paused else { return }
+            // Opening the app doesn't take over from another app's VPN.
+            guard manager?.isEnabled == true else { return }
+            if vpnStatus == .disconnected || vpnStatus == .invalid { connectVPN() }
+        } else {
+            startInApp()
+        }
+    }
+
+    /// Forgets the phone's tailnets and logins, and the VPN.
+    func reset() async {
+        stopInApp()
+        if rules.enabled { await setOnDemand(false) }
+        manager?.connection.stopVPNTunnel()
+        await removeVPN()
+        VPNSwitch.paused = false
+        PhoneConfig.erase()
+        LogUploads.allow(false)
+    }
+}

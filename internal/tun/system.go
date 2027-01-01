@@ -49,6 +49,9 @@ type System struct {
 	cfg  *mux.Config
 	os   osConfig
 	fake *FakeIPs
+	// create makes the device; nil creates a system TUN. StartOn sets it
+	// for a device someone else owns.
+	create func() (wgtun.Device, error)
 
 	// mu keeps OS configuration and device closure in the same lifetime.
 	mu     sync.Mutex
@@ -84,8 +87,18 @@ func Start(ctx context.Context, m *mux.Mux, cfg *mux.Config) (*System, error) {
 	if err != nil {
 		return nil, err
 	}
+	s, err := start(ctx, m, cfg, osc, nil)
+	if err != nil {
+		return nil, err
+	}
+	go s.watchNetwork(ctx)
+	log.Printf("tun      %s  (fake IPs %s, DNS %s)", s.Interface(), s.fake.Prefix(), s.fake.DNS())
+	return s, nil
+}
+
+func start(ctx context.Context, m *mux.Mux, cfg *mux.Config, osc osConfig, create func() (wgtun.Device, error)) (*System, error) {
 	fake := NewFakeIPs(netip.MustParsePrefix(cfg.TUN.Range), filepath.Join(cfg.StateDir, "fakeip.json"))
-	s := &System{m: m, cfg: cfg, os: osc, fake: fake,
+	s := &System{m: m, cfg: cfg, os: osc, fake: fake, create: create,
 		routes: map[netip.Prefix]bool{}, skipped: map[netip.Prefix]bool{}, done: make(chan struct{}),
 		pruneReq: make(chan struct{}, 1)}
 	eng, err := s.newDevice()
@@ -104,8 +117,6 @@ func Start(ctx context.Context, m *mux.Mux, cfg *mux.Config) (*System, error) {
 	// registered: check what fakeip.json brought back now, too.
 	s.requestPrune()
 	go s.pruneLoop(ctx)
-	go s.watchNetwork(ctx)
-	log.Printf("tun      %s  (fake IPs %s, DNS %s)", s.Interface(), fake.Prefix(), fake.DNS())
 	return s, nil
 }
 
@@ -118,9 +129,15 @@ func (s *System) newDevice() (*Engine, error) {
 	if name == "" {
 		name = defaultTUNName
 	}
-	dev, err := wgtun.CreateTUN(name, s.cfg.TUN.MTU)
+	var dev wgtun.Device
+	var err error
+	if s.create != nil {
+		dev, err = s.create()
+	} else if dev, err = wgtun.CreateTUN(name, s.cfg.TUN.MTU); err != nil {
+		err = fmt.Errorf("create tun %q (are you root?): %w", name, err)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("create tun %q (are you root?): %w", name, err)
+		return nil, err
 	}
 	ifname, err := dev.Name()
 	if err != nil {
@@ -140,6 +157,7 @@ func (s *System) newDevice() (*Engine, error) {
 	if f, ok := s.os.(interface{ dnsUpstreams() []netip.AddrPort }); ok {
 		eng.upstreams = f.dnsUpstreams
 	}
+	_, eng.retryUnclaimed = s.os.(*externalOS)
 	if err := s.os.up(ifname, s.fake.Gateway(), s.fake.Prefix(), s.cfg.TUN.MTU); err != nil {
 		s.os.close(ifname) // policy rules outlive the link
 		eng.close()
@@ -180,6 +198,10 @@ func (d *systemDevice) Close() error {
 	return s.closeErr
 }
 
+// Done closes after the engine stops. The owner of a supplied device
+// must arrange a new tunnel if the engine exits unexpectedly.
+func (s *System) Done() <-chan struct{} { return s.done }
+
 // run keeps a device running until ctx ends. When the engine stops on
 // its own (the device failed or was destroyed), it builds a new device
 // and puts routes and DNS back on it.
@@ -191,6 +213,11 @@ func (s *System) run(ctx context.Context, eng *Engine) {
 		started := time.Now()
 		err := eng.Run(ctx)
 		if ctx.Err() != nil {
+			return
+		}
+		if _, external := s.os.(*externalOS); external {
+			log.Printf("tun: supplied device stopped: %v", err)
+			s.cancel()
 			return
 		}
 		old := s.Interface()
@@ -470,6 +497,11 @@ func (s *System) reconcileLocked(forceRoutes, forceDNS bool) {
 	}
 	r := s.m.Router()
 	prefixes, domains := r.Claims()
+	if extra := s.m.DemandDomains(); len(extra) > 0 {
+		domains = append(slices.Clone(domains), extra...)
+		slices.Sort(domains)
+		domains = slices.Compact(domains)
+	}
 	searchDomains := r.SearchDomains()
 	// Devices' own addresses: a name in public DNS pointing at a tailnet
 	// device (grafana.example.com -> 100.x) has to land here too. A /32
@@ -594,6 +626,11 @@ func (s *System) useLocalDNS(on bool) {
 func (s *System) Close() error {
 	s.cancel()
 	<-s.done
+	if ext, ok := s.os.(*externalOS); ok {
+		// close marks the adapter closed before the engine exits. Drain
+		// foreign callbacks outside s.mu before the provider releases itself.
+		ext.callbacks.Wait()
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.closeErr

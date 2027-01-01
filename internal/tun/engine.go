@@ -51,6 +51,10 @@ type Engine struct {
 	// upstreams, if set, lists the nameservers for names no tailnet
 	// claims, when the OS sends every lookup here (/etc/resolv.conf).
 	upstreams func() []netip.AddrPort
+	// retryUnclaimed: names no tailnet claims come here only while the OS
+	// is still switching to settings that send them elsewhere (an iOS
+	// packet tunnel). They get an answer worth retrying, not NXDOMAIN.
+	retryUnclaimed bool
 	// noIPv6, if set, reports whether IPv6 to names outside the tailnets
 	// would leave directly (an exit node the OS can't route IPv6 to).
 	// Their IPv6 addresses are then left out of answers, so apps use
@@ -507,7 +511,9 @@ func (e *Engine) answerDNS(query []byte, network string) []byte {
 	name := q.Name.String()
 	var answers []netip.Addr
 	ttl := uint32(60)
-	if d := e.m.Router().RouteName(name); d.OK() {
+	if e.m.WakeName(name) {
+		rh.RCode = dnsmessage.RCodeServerFailure
+	} else if d := e.m.Router().RouteName(name); d.OK() {
 		if len(d.IPs) > 0 {
 			rh.RCode = dnsmessage.RCodeSuccess
 			var ips []netip.Addr
@@ -585,6 +591,9 @@ func (e *Engine) answerDNS(query []byte, network string) []byte {
 			rh.Authoritative = false
 			rh.RCode = dnsmessage.RCodeServerFailure
 		}
+	} else if e.retryUnclaimed {
+		rh.Authoritative = false
+		rh.RCode = dnsmessage.RCodeServerFailure
 	}
 	b := dnsmessage.NewBuilder(nil, rh)
 	b.EnableCompression()

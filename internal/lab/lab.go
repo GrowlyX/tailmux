@@ -24,6 +24,7 @@ import (
 	"tailscale.com/ipn/store/mem"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tailcfg/nodecap"
+	"tailscale.com/tailcfg/peercap"
 	"tailscale.com/tka"
 	"tailscale.com/tsnet"
 	"tailscale.com/tstest/integration"
@@ -44,8 +45,12 @@ type Tailnet struct {
 	signer *local.Client // set by Lock
 }
 
+// Host is the address the control servers and relays listen on. A phone
+// can join when it's one of this machine's LAN addresses.
+var Host = "127.0.0.1"
+
 func NewTailnet(t *testing.T, name string) *Tailnet {
-	derpMap := integration.RunDERPAndSTUN(t, logger.Discard, "127.0.0.1")
+	derpMap := integration.RunDERPAndSTUN(t, logger.Discard, Host)
 	f := &Tailnet{Name: name, Domain: name + ".example.ts.net"}
 	f.Control = &testcontrol.Server{
 		DERPMap:        derpMap,
@@ -53,11 +58,29 @@ func NewTailnet(t *testing.T, name string) *Tailnet {
 		MagicDNSDomain: f.Domain,
 		Logf:           logger.Discard,
 	}
-	f.Control.HTTPTestServer = httptest.NewUnstartedServer(f.Control)
+	f.Control.HTTPTestServer = httptest.NewUnstartedServer(knownPaths(f.Control))
+	if Host != "127.0.0.1" {
+		ln, err := net.Listen("tcp", net.JoinHostPort(Host, "0"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.Control.HTTPTestServer.Listener.Close()
+		f.Control.HTTPTestServer.Listener = ln
+	}
 	f.Control.HTTPTestServer.Start()
 	t.Cleanup(f.Control.HTTPTestServer.Close)
 	f.URL = f.Control.HTTPTestServer.URL
 	return f
+}
+
+// knownPaths keeps browsers from ending the lab: the control server panics
+// on a path it doesn't know, such as the icon Safari asks every site for.
+func knownPaths(control http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	for _, p := range []string{"/key", "/generate_204", "/ts2021", "/machine/", "/c2n/"} {
+		mux.Handle(p, control)
+	}
+	return mux
 }
 
 func (f *Tailnet) Node(t *testing.T, ctx context.Context, host string) (*tsnet.Server, netip.Addr) {
@@ -71,6 +94,22 @@ func (f *Tailnet) Node(t *testing.T, ctx context.Context, host string) (*tsnet.S
 		t.Fatalf("%s/%s up: %v", f.Name, host, err)
 	}
 	return s, st.TailscaleIPs[0]
+}
+
+// AddIdlePeers lists n more devices in the tailnet that don't really exist,
+// to see what a large netmap costs.
+func (f *Tailnet) AddIdlePeers(n int) {
+	for i := range n {
+		k := key.NewNode().Public()
+		addr := netip.PrefixFrom(netip.AddrFrom4([4]byte{100, 100, byte(i >> 8), byte(i)}), 32)
+		f.Control.UpdateNode(&tailcfg.Node{
+			ID: tailcfg.NodeID(1_000_000 + i), StableID: tailcfg.StableNodeID(fmt.Sprintf("idle%d", i)),
+			Name: fmt.Sprintf("idle-%d.%s.", i, f.Domain), User: tailcfg.UserID(1_000_000 + i),
+			Key: k, Machine: key.NewMachine().Public(), DiscoKey: key.NewDisco().Public(), MachineAuthorized: true,
+			Addresses: []netip.Prefix{addr}, AllowedIPs: []netip.Prefix{addr},
+			Hostinfo: (&tailcfg.Hostinfo{Hostname: fmt.Sprintf("idle-%d", i), OS: "linux"}).View(),
+		})
+	}
 }
 
 // webNode serves "<tailnet> web" over HTTP on :80.
@@ -317,4 +356,31 @@ func WarmUp(t *testing.T, dial func(ctx context.Context, network, addr string) (
 			return c.Close()
 		})
 	}
+}
+
+// ShareFiles turns Taildrop on in the tailnet and adds a "laptop" that sends
+// hello.txt and .env to every device named phone, whatever it adds to that name.
+// Lab nodes each have their own user, so the grants stand in for "same owner".
+func (f *Tailnet) ShareFiles(t *testing.T, ctx context.Context, phone string) {
+	f.Control.SetGlobalAppCaps(tailcfg.PeerCapMap{peercap.FileSharingTarget: nil, peercap.FileSharingSend: nil})
+	s, _ := f.Node(t, ctx, "laptop")
+	lc, err := s.LocalClient()
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		sent := map[tailcfg.StableNodeID]bool{}
+		for ; ctx.Err() == nil; time.Sleep(time.Second) {
+			fts, _ := lc.FileTargets(ctx)
+			for _, ft := range fts {
+				if id := ft.Node.StableID; strings.HasPrefix(ft.Node.Name, phone) && !sent[id] {
+					msg, ok := "hello from "+f.Name, true
+					for _, name := range []string{"hello.txt", ".env"} {
+						ok = lc.PushFile(ctx, id, int64(len(msg)), name, strings.NewReader(msg)) == nil && ok
+					}
+					sent[id] = ok
+				}
+			}
+		}
+	}()
 }
