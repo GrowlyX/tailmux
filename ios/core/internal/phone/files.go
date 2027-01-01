@@ -233,6 +233,9 @@ func (f *Files) receive(m *mux.Mux, w waitingFile) {
 // free is name, or "name (2)" and so on when the inbox has one already.
 func (f *Files) free(name string) string {
 	ext := path.Ext(name)
+	if ext == name {
+		ext = "" // ".env" is all name
+	}
 	for i, try := 2, name; ; i++ {
 		if _, err := f.inbox.Lstat(try); errors.Is(err, os.ErrNotExist) {
 			return try

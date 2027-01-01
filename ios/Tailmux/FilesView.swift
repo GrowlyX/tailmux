@@ -37,10 +37,11 @@ enum FileFolders {
     static var outbox: URL { Shared.container.appendingPathComponent("outbox", isDirectory: true) }
     static var received: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
 
-    /// Moves complete files out of the inbox. tailmux writes ".partial" there.
+    /// Moves complete files out of the inbox. tailmux writes ".partial" there;
+    /// other hidden files, such as ".env", are ones a device sent.
     static func collect() {
         let fm = FileManager.default
-        for url in (try? fm.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [] {
+        for url in (try? fm.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil)) ?? [] where url.lastPathComponent != ".partial" {
             var to = received.appendingPathComponent(url.lastPathComponent)
             let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
             var n = 2
@@ -55,7 +56,7 @@ enum FileFolders {
     /// Received files, newest first.
     static func list() -> [URL] {
         let keys: [URLResourceKey] = [.addedToDirectoryDateKey, .isRegularFileKey]
-        let all = (try? FileManager.default.contentsOfDirectory(at: received, includingPropertiesForKeys: keys, options: .skipsHiddenFiles)) ?? []
+        let all = (try? FileManager.default.contentsOfDirectory(at: received, includingPropertiesForKeys: keys)) ?? []
         let dated = all.compactMap { url -> (URL, Date)? in
             guard let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true else { return nil }
             return (url, v.addedToDirectoryDate ?? .distantPast)

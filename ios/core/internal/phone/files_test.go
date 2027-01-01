@@ -126,15 +126,17 @@ func TestFiles(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "inbox", "photo.jpg"), []byte("older"), 0o600)
 	push("photo.jpg", big)
 	push("notes.txt", []byte("hi"))
-	if r := idle("waiting files"); len(r.Waiting) != 2 || len(r.Transfers) != 0 {
+	os.WriteFile(filepath.Join(dir, "inbox", ".env"), []byte("older"), 0o600)
+	push(".env", []byte("A=1"))
+	if r := idle("waiting files"); len(r.Waiting) != 3 || len(r.Transfers) != 0 {
 		t.Fatalf("before collecting: %+v", r)
 	}
 	ask(t, f, m, "POST", "files/collect", nil, nil)
 	ask(t, f, m, "POST", "files/collect", nil, nil) // must not fetch them twice
-	if r := idle("collected"); len(r.Waiting) != 0 || len(r.Transfers) != 2 {
+	if r := idle("collected"); len(r.Waiting) != 0 || len(r.Transfers) != 3 {
 		t.Fatalf("after collecting: %+v", r)
 	}
-	for name, want := range map[string]string{"photo.jpg": "older", "photo (2).jpg": string(big), "notes.txt": "hi"} {
+	for name, want := range map[string]string{"photo.jpg": "older", "photo (2).jpg": string(big), "notes.txt": "hi", ".env": "older", ".env (2)": "A=1"} {
 		if got, err := os.ReadFile(filepath.Join(dir, "inbox", name)); string(got) != want {
 			t.Errorf("inbox/%s: %d bytes, %v", name, len(got), err)
 		}

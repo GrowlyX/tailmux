@@ -97,6 +97,7 @@ final class EndToEndTests: XCTestCase {
         app.tabBars.buttons["Devices"].firstMatch.tap() // two elements once it has a badge
         tap("files")
         XCTAssertTrue(app.staticTexts["hello.txt"].firstMatch.waitForExistence(timeout: 60), "the laptop's file arrives")
+        XCTAssertTrue(app.staticTexts[".env"].firstMatch.waitForExistence(timeout: 20), "so does one with a hidden name")
         sleep(pause * 2)
 
         tap("send-laptop.alpha")

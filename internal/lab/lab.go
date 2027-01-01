@@ -359,7 +359,7 @@ func WarmUp(t *testing.T, dial func(ctx context.Context, network, addr string) (
 }
 
 // ShareFiles turns Taildrop on in the tailnet and adds a "laptop" that sends
-// hello.txt to every device named phone, whatever it adds to that name.
+// hello.txt and .env to every device named phone, whatever it adds to that name.
 // Lab nodes each have their own user, so the grants stand in for "same owner".
 func (f *Tailnet) ShareFiles(t *testing.T, ctx context.Context, phone string) {
 	f.Control.SetGlobalAppCaps(tailcfg.PeerCapMap{peercap.FileSharingTarget: nil, peercap.FileSharingSend: nil})
@@ -374,8 +374,11 @@ func (f *Tailnet) ShareFiles(t *testing.T, ctx context.Context, phone string) {
 			fts, _ := lc.FileTargets(ctx)
 			for _, ft := range fts {
 				if id := ft.Node.StableID; strings.HasPrefix(ft.Node.Name, phone) && !sent[id] {
-					msg := "hello from " + f.Name
-					sent[id] = lc.PushFile(ctx, id, int64(len(msg)), "hello.txt", strings.NewReader(msg)) == nil
+					msg, ok := "hello from "+f.Name, true
+					for _, name := range []string{"hello.txt", ".env"} {
+						ok = lc.PushFile(ctx, id, int64(len(msg)), name, strings.NewReader(msg)) == nil && ok
+					}
+					sent[id] = ok
 				}
 			}
 		}

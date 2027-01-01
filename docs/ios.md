@@ -97,7 +97,8 @@ shuts it down completely, and its memory comes free within a few seconds.
 
 **Devices > Files** sends photos, videos and files to your own devices and to
 those a tailnet's policy lets you send to. Received files appear there and in
-the iOS Files app, in the tailmux folder.
+the iOS Files app, in the tailmux folder. Files whose name starts with a dot
+show only in tailmux, because the Files app hides them.
 
 Other devices can't send to this iPhone through a tailnet with Shields Up, which
 is on for new tailnets. Sending from the iPhone works either way.
