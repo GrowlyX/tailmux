@@ -19,6 +19,8 @@ The service runs TUN mode, so every app can reach your tailnets.
   `/opt/homebrew/etc/tailmux/config.json` if the Homebrew formula left one there.
 - **State**: `var/lib/tailmux` in the same folder as `etc`.
 - **Logs**: `/Library/Logs/tailmux.log`.
+- **Daemon**: a copy at `/Library/PrivilegedHelperTools/com.github.growlyx.tailmux`,
+  so nobody but root can change what the service runs.
 - **CLI**: the cask links `tailmux`. With the `.dmg`, link it yourself:
   `sudo ln -s /Applications/tailmux.app/Contents/MacOS/tailmux /usr/local/bin/tailmux`.
 

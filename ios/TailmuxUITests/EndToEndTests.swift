@@ -74,7 +74,7 @@ final class EndToEndTests: XCTestCase {
         reach("web.bravo", expect: "bravo web", tailnet: "bravo")
 
         app.tabBars.buttons["Settings"].tap()
-        XCTAssertTrue(element("mode").waitForExistence(timeout: 5))
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         sleep(pause * 2)
 
         // A tailnet's policies change on its page, and it reconnects.

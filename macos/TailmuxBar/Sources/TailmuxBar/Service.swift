@@ -8,14 +8,17 @@ final class Service: ObservableObject {
     @Published var starting = false
     @Published var error: String?
 
+    /// The root-owned copy the service runs, as in service_darwin.go.
+    private static let binary = "/Library/PrivilegedHelperTools/com.github.growlyx.tailmux"
+
     private let tailmux = Bundle.main.url(forAuxiliaryExecutable: "tailmux")?.path
 
-    /// The daemon belongs to Homebrew or to an app at another path, which
-    /// may be gone; install replaces it.
+    /// The daemon belongs to Homebrew, or an older version of the app put it
+    /// to run from inside the app; install replaces it.
     var foreignDaemon: Bool {
         ["sh.brew.tailmux", "homebrew.mxcl.tailmux", "com.github.growlyx.tailmux"].contains {
             let plist = NSDictionary(contentsOfFile: "/Library/LaunchDaemons/\($0).plist")
-            return plist != nil && (plist?["ProgramArguments"] as? [String])?.first != tailmux
+            return plist != nil && (plist?["ProgramArguments"] as? [String])?.first != Self.binary
         }
     }
 

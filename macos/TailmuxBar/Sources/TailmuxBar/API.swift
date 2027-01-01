@@ -185,9 +185,10 @@ struct API {
         }
         var paths: [String] = []
         if let p = ProcessInfo.processInfo.environment["TAILMUX_CONFIG"] { paths.append(p) }
-        paths.append(NSHomeDirectory() + "/.config/tailmux/config.json")
-        paths.append("/opt/homebrew/etc/tailmux/config.json")
-        paths.append("/usr/local/etc/tailmux/config.json")
+        let user = NSHomeDirectory() + "/.config/tailmux/config.json"
+        let service = ["/opt/homebrew/etc/tailmux/config.json", "/usr/local/etc/tailmux/config.json"]
+        let installed = FileManager.default.fileExists(atPath: "/Library/LaunchDaemons/com.github.growlyx.tailmux.plist")
+        paths += installed ? service + [user] : [user] + service
         for p in paths {
             guard let data = FileManager.default.contents(atPath: p),
                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]

@@ -145,8 +145,13 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           sudo out/tailmux service install
-          for _ in $(seq 1 90); do out/tailmux status && exit 0; sleep 1; done
-          exit 1
+          for _ in $(seq 1 90); do out/tailmux status && break; sleep 1; done
+          out/tailmux status
+          # Root runs it, so only root may be able to change it.
+          bin=$(plutil -extract ProgramArguments.0 raw /Library/LaunchDaemons/com.github.growlyx.tailmux.plist)
+          pgrep -f "^$bin up"
+          [ "$(stat -f '%Su %Lp' "$bin")" = "root 755" ]
+          [ "$(stat -f '%Su' "$(dirname "$bin")")" = root ]
       - name: service log
         if: failure()
         run: curl -sf "http://127.0.0.1:1056/logs?n=200" | tr ',' '\n' | tail -80 || true
@@ -418,6 +423,42 @@ jobs:
             panel*.png
             window-*.png
             *.log
+
+  # The iPhone app: the Go core for device and simulator, then the app,
+  # its packet tunnel and the UI tests. Unsigned, so it needs no team. The
+  # UI tests themselves need the lab (ios/scripts/e2e.sh).
+  ios:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: brew install xcodegen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+      - name: network handoff tests
+        run: |
+          mkdir -p build
+          swiftc TailmuxTunnel/DemandPath.swift scripts/test-demand-path.swift -o build/test-path
+          build/test-path
+      - name: Go core
+        run: scripts/build-core.sh
+      - run: xcodegen generate
+      - name: app for iPhone
+        run: >-
+          xcodebuild -project Tailmux.xcodeproj -scheme Tailmux -derivedDataPath build
+          -destination "generic/platform=iOS"
+          CODE_SIGNING_ALLOWED=NO build -quiet
+      # arm64 only, like the core.
+      - name: app and UI tests for the simulator
+        run: >-
+          xcodebuild -project Tailmux.xcodeproj -scheme Tailmux -derivedDataPath build
+          -destination "generic/platform=iOS Simulator"
+          ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build-for-testing -quiet
 
   # Installs the formula from a tarball of this commit, runs `brew test`
   # and `brew audit`, exactly as a user's `brew install` would.
