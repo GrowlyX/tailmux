@@ -94,11 +94,24 @@ xcodegen generate
 open Tailmux.xcodeproj
 ```
 
-To install on a device, set `DEVELOPMENT_TEAM` in `project.yml`. The team needs
-two capabilities:
+To install on a device with your own Apple account, create
+`ios/Signing.local.xcconfig` (git ignores it) and run `xcodegen generate`
+again:
 
-- the **Network Extension** capability, with packet tunnel;
-- the app group `group.dev.growlyx.tailmux`.
+```
+DEVELOPMENT_TEAM = ABCDE12345
+TAILMUX_BUNDLE_ID = com.example.tailmux
+TAILMUX_APP_GROUP = group.com.example.tailmux
+```
+
+Bundle IDs and app groups belong to one team, so use names of your own. The
+team needs a paid membership with two capabilities:
+
+- **Network Extensions**, with packet tunnel;
+- **App Groups**, with the group above.
+
+Automatic signing registers both on your account at the first build.
+[`ios/Signing.xcconfig`](../ios/Signing.xcconfig) has the defaults.
 
 The simulator builds without a team, but it can't run the VPN.
 
