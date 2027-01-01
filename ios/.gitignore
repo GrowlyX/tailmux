@@ -6,3 +6,4 @@ TailmuxTunnel/TailmuxTunnel.entitlements
 build/
 TailmuxWidgets/Info.plist
 TailmuxWidgets/TailmuxWidgets.entitlements
+Signing.local.xcconfig
