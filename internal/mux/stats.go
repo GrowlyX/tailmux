@@ -113,7 +113,7 @@ type Stats struct {
 }
 
 func (m *Mux) Stats() Stats {
-	s := Stats{IntervalMS: 1000}
+	s := Stats{IntervalMS: 1000, Tailnets: []TailnetStats{}}
 	for _, t := range m.list() {
 		rx, tx := t.traffic.history()
 		st := t.Status()
@@ -226,8 +226,10 @@ type PeerInfo struct {
 	Routes  []string `json:"routes,omitempty"`
 }
 
+// Peers lists every device in every running tailnet. It is never nil:
+// GET /peers has to say [] rather than null for the apps to decode it.
 func (m *Mux) Peers() []PeerInfo {
-	var out []PeerInfo
+	out := []PeerInfo{}
 	for _, s := range m.Router().Snapshots() {
 		for _, p := range s.Peers {
 			if p.IsMullvad() {
