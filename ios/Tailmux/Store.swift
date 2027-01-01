@@ -34,6 +34,7 @@ struct FetchResult {
 enum PolicyKey: String {
     case shieldsUp = "shields_up"
     case peerOnly = "peer_only"
+    case noDNSOverride = "no_dns_override"
 }
 
 /// Polls the daemon once a second and holds what the screens show.

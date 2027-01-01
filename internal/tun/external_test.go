@@ -70,6 +70,10 @@ func TestStartOn(t *testing.T) {
 		t.Fatal(err)
 	}
 	ip, rc := dnsQuery(t, c, "web.bravo.")
+	// Names nobody claims come here while the OS applies new settings.
+	if _, rc := dnsQuery(t, c, "example.com."); rc != dnsmessage.RCodeServerFailure {
+		t.Errorf("example.com: %v, want an answer worth retrying", rc)
+	}
 	c.Close()
 	if rc != dnsmessage.RCodeSuccess || !s.FakeRange.Contains(ip) {
 		t.Fatalf("web.bravo: %v %v", ip, rc)
