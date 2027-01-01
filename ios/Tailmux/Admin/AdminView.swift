@@ -58,7 +58,7 @@ struct AdminGate: View {
                 if Task.isCancelled { return }
                 admin = Admin(tailnet: tailnet, api: api)
             } catch {
-                if !Task.isCancelled { self.error = error.localizedDescription }
+                if !Task.isCancelled { self.error = Admin.explain(error) }
             }
         }
     }

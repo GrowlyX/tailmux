@@ -148,7 +148,7 @@ private struct UserForm: View {
                   save: { try await $0.api.createUser(name: name.trimmingCharacters(in: .whitespaces), displayName: display, email: email) }) {
             Pane {
                 Card {
-                    FormText("Name", prompt: "alice", hint: "Used in the policy file, as alice@.", text: $name)
+                    FormText("Name", prompt: "alice", hint: "The policy file writes it with an @ at the end.", text: $name)
                     Hairline()
                     FormText("Display name", text: $display)
                     Hairline()

@@ -109,8 +109,15 @@ final class Admin {
         devices.first { $0.nodeId == id || $0.id == id }?.shortName
     }
 
+    /// iOS says it's offline when the app may not use the local network, also
+    /// while it still asks about that.
+    static func explain(_ error: Error) -> String {
+        guard (error as? URLError)?.code == .notConnectedToInternet else { return error.localizedDescription }
+        return "Can't connect. If the server is on your local network, allow this app to use it in the iOS settings, then try again."
+    }
+
     static func explain(_ error: Error, _ api: AdminAPI) -> String {
-        guard let e = error as? AdminError else { return error.localizedDescription }
+        guard let e = error as? AdminError else { return explain(error) }
         // Both servers say "not found" for what a client may not read.
         if e.status == 401 { return "This key doesn't work anymore. \(e.message)" }
         if e.status == 403 || e.status == 404 && api.http.isClient { return "This key can't do that. \(e.message)" }

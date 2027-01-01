@@ -47,7 +47,7 @@ targets:
         # Received files show up in the Files app.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
-        NSLocalNetworkUsageDescription: tailmux connects to the tailmux daemon on your network.
+        NSLocalNetworkUsageDescription: tailmux connects to your Mac or your login server on your network.
         # Tailnet devices and a Mac's daemon are plain HTTP, over Tailscale's
         # encryption. Reach opens their names, which iOS doesn't count as local.
         NSAppTransportSecurity:
