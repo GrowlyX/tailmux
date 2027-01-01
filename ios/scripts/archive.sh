@@ -9,6 +9,12 @@
 # Signing.local.xcconfig, and Xcode's account or the API key in ASC_KEY_PATH,
 # ASC_KEY_ID and ASC_ISSUER_ID.
 set -eu
+
+# The key's path is relative to where the script was called.
+case "${ASC_KEY_PATH:-}" in
+  "" | /*) ;;
+  *) ASC_KEY_PATH=$PWD/$ASC_KEY_PATH ;;
+esac
 cd "$(dirname "$0")/.."
 
 fail() { echo "archive: $*" >&2; exit 1; }
@@ -22,6 +28,8 @@ esac
 
 build=${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}
 archive=build/Tailmux.xcarchive
+# A check must not replace a signed archive.
+[ "$mode" != check ] || archive=build/check/Tailmux.xcarchive
 
 xcodegen generate -q
 
@@ -43,6 +51,7 @@ else
   [ -n "$team" ] || fail "set DEVELOPMENT_TEAM in ios/Signing.local.xcconfig"
   set -- -allowProvisioningUpdates
   if [ -n "${ASC_KEY_PATH:-}" ]; then
+    [ -f "$ASC_KEY_PATH" ] || fail "no API key at $ASC_KEY_PATH"
     set -- "$@" -authenticationKeyPath "$ASC_KEY_PATH" \
       -authenticationKeyID "${ASC_KEY_ID:?set ASC_KEY_ID}" \
       -authenticationKeyIssuerID "${ASC_ISSUER_ID:?set ASC_ISSUER_ID}"
@@ -55,7 +64,8 @@ if [ "$mode" != check ] || [ ! -d build/TailmuxCore.xcframework ]; then
 fi
 
 echo "archive: $version ($build)"
-rm -rf "$archive" build/export
+rm -rf "$archive"
+[ "$mode" = check ] || rm -rf build/export
 xcodebuild -project Tailmux.xcodeproj -scheme Tailmux -configuration Release \
   -derivedDataPath build -destination "generic/platform=iOS" \
   -archivePath "$archive" "$@" \
