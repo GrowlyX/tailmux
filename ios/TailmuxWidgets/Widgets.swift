@@ -84,7 +84,7 @@ struct VPNWidgetView: View {
             }
             Spacer(minLength: 0)
             if entry.installed {
-                Toggle(isOn: entry.on, intent: SetVPN(on: !entry.on)) {
+                Toggle(isOn: entry.on, intent: SwitchVPN(on: !entry.on)) {
                     Text(entry.on ? "On" : "Off").frame(maxWidth: .infinity)
                 }
                 .toggleStyle(.button)

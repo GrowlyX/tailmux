@@ -101,9 +101,11 @@ These switch the VPN without opening the app. Install the VPN in the app first.
   example to turn tailmux on when you leave home.
 
 Turning the VPN off this way pauses VPN On Demand until you turn the VPN on
-again, as in the app. A change made in iOS Settings shows in the widget the
-next time you open the app, or within about half an hour: the tunnel doesn't
-update it, to save memory.
+again, as in the app. iOS limits how often it updates a widget or control in the
+background, so after you use one of them the other can be behind for a while.
+Tapping it then only corrects what it shows. A change made in iOS Settings shows
+in the widget the next time you open the app, or within about half an hour: the
+tunnel doesn't update it, to save memory.
 
 The widget extension (`ios/TailmuxWidgets`) needs its own bundle ID, with the
 same Network Extension and App Groups capabilities as the app and the tunnel.
