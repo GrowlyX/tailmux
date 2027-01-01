@@ -35,6 +35,8 @@ TAILMUX_API=http://127.0.0.1:21056 macos/build/tailmux.app/Contents/MacOS/Tailmu
   The PNGs are uploaded as artifacts.
 - **service**: runs `tailmux service install` on each OS and checks TUN mode.
   On macOS it installs the app from a DMG first.
+- **ios**: builds the Go core for iPhone and the simulator, then the app,
+  its packet tunnel and the UI tests, all unsigned.
 - **homebrew**: installs the formula from a tarball of the commit, then runs
   `brew test` and `brew audit --strict`.
 - **linux-packages / linux-distros**: builds the `tailmux-cli` packages with

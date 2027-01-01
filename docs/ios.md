@@ -10,10 +10,10 @@ tailmux for iPhone and iPad. Choose how to run tailmux during onboarding.
 
 The app has four tabs:
 
-- **Tailnets**: a header that lights one dot per connected tailnet and says
-  where tailmux is running. Below it, a switch per tailnet, live throughput,
-  and the exit node. A tailnet's page has its IPs, subnet routes, Tailnet Lock
-  state with the signing command, and sign-in and sign-out.
+- **Tailnets**: how many tailnets are connected and where tailmux is running.
+  Below that, a switch per tailnet, live throughput, and the exit node. A
+  tailnet's page has its IPs, subnet routes, Tailnet Lock state with the
+  signing command, and sign-in and sign-out.
 - **Devices**: every device in every tailnet, searchable by name or IP.
 - **Reach**: type `web.home` or `10.0.0.5:8080`. The app shows which tailnet
   tailmux picks and why, then fetches the address through tailmux.
@@ -54,17 +54,30 @@ a management or proxy listener. Reach limits previews to 4 KiB and dials
 through the tailnets, without a direct fallback.
 
 New tailnets default to Shields Up. Peers only ignores advertised subnets
-and remote DNS settings. Check saved policies in Settings. Existing
-tailnets keep their policies. Enrollment keys move to the shared Keychain
+and remote DNS settings. Change both later on the tailnet's page, which
+reconnects it without signing out. Existing tailnets keep their policies. Enrollment keys move to the shared Keychain
 on startup. Authorize the same App Group on both targets. Test adding a
 second network, restarting the VPN after unlock and deleting a network.
 Check that the config holds only Keychain references and that the old
 ports 41055 and 41056 are closed.
 
-iOS runs one VPN at a time, so the official Tailscale app's VPN has to be off
-while tailmux's is on. iOS also stops a VPN extension that uses more than about
+iOS runs one VPN at a time. Turning on tailmux's stops the official Tailscale
+app's, and the other way round. An app's On Demand rules rest until you turn
+its VPN on again. iOS also stops a VPN extension that uses more than about
 50 MB. tailmux caps its Go heap at 36 MB. In the simulator, two lab tailnets
 added about 8 MB to the app's footprint, but large tailnets will use more.
+
+## Diagnostics log
+
+**Settings > Diagnostics > Log** shows what tailmux and the VPN did: starts
+and stops with the reason iOS gave, network changes, failed settings,
+connections and errors. It is still there after iOS ended the VPN, and you
+can share it as a text file or clear it.
+
+The log is two files of at most 256 KB in the app group, and leaves the
+phone only when you share it. The core takes out login links, auth keys
+and credentials before it writes a line. What remains names tailnets,
+devices and the addresses you connected to, so read it before sharing.
 
 ## Reaching a Mac
 
@@ -82,16 +95,31 @@ xcodegen generate
 open Tailmux.xcodeproj
 ```
 
-To install on a device, set `DEVELOPMENT_TEAM` in `project.yml`. The team needs
-two capabilities:
+To install on a device with your own Apple account, create
+`ios/Signing.local.xcconfig` (git ignores it) and run `xcodegen generate`
+again:
 
-- the **Network Extension** capability, with packet tunnel;
-- the app group `group.dev.growlyx.tailmux`.
+```
+DEVELOPMENT_TEAM = ABCDE12345
+TAILMUX_BUNDLE_ID = com.example.tailmux
+TAILMUX_APP_GROUP = group.com.example.tailmux
+```
+
+Bundle IDs and app groups belong to one team, so use names of your own. The
+team needs a paid membership with two capabilities:
+
+- **Network Extensions**, with packet tunnel;
+- **App Groups**, with the group above.
+
+Automatic signing registers both on your account at the first build.
+[`ios/Signing.xcconfig`](../ios/Signing.xcconfig) has the defaults.
 
 The simulator builds without a team, but it can't run the VPN.
 
 The app shares `macos/TailmuxBar/Sources/TailmuxBar/API.swift` with the menu
 bar app. `scripts/render-icon.swift` draws the app icon.
+
+What Apple's reviewers need is in [App Review](app-review.md).
 
 ## End-to-end tests
 
@@ -129,10 +157,11 @@ The provider retries failed settings after 1, 2 and 4 seconds. A lost
 utun or a settings timeout ends the session so iOS can start a fresh one.
 
 Connect On Demand is opt-in. Test a reconnect with the app closed.
-Turning off the VPN in the app should clear On Demand and stay off
-after reopening. Compare physical footprint and idle energy in
-Instruments with one and two networks. The Go memory target is soft
-and excludes native allocations.
+Turning off the VPN in the app should pause rules that connect it and
+stay off after reopening, and turning it on should bring them back.
+Compare physical footprint and idle energy in Instruments with one and
+two networks. The Go memory target is soft and excludes native
+allocations.
 
 ### Selecting tailnets
 
