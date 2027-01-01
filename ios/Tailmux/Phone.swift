@@ -121,7 +121,7 @@ final class Phone {
                     try await manager.loadFromPreferences()
                 }
                 watch() // the rules count again
-                if rules.paused == true { await setOnDemand(true) }
+                if rules.paused == true { await setOnDemand(rules.enabled) }
                 try manager.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)])
                 VPNSwitch.paused = false
             } catch {
@@ -133,10 +133,11 @@ final class Phone {
     func disconnectVPN() {
         guard !savingRules else { return }
         VPNSwitch.paused = true
-        if onDemand && rules.connects {
+        // What starts the VPN by itself would do so at once.
+        if let manager, manager.isEnabled, manager.isOnDemandEnabled, rules.connects || blocking {
             Task {
-                await setOnDemand(true, paused: true)
-                if vpnError == nil { manager?.connection.stopVPNTunnel() }
+                await setOnDemand(rules.enabled, paused: true)
+                if vpnError == nil { manager.connection.stopVPNTunnel() }
             }
         } else {
             manager?.connection.stopVPNTunnel()
@@ -153,15 +154,7 @@ final class Phone {
             var next = edited ?? rules
             next.enabled = enabled
             next.paused = paused ? true : nil
-            guard let proto = manager.protocolConfiguration as? NETunnelProviderProtocol else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            var config = proto.providerConfiguration ?? [:]
-            config["rules"] = try JSONEncoder().encode(next)
-            proto.providerConfiguration = config
-            manager.protocolConfiguration = proto
-            manager.onDemandRules = enabled ? next.vpnRules() : []
-            manager.isOnDemandEnabled = enabled
+            try manager.setDemand(next)
             // iOS skips the rules of a VPN that isn't selected. Changing rules
             // that were on already doesn't take over from another VPN.
             if enabled, !rules.enabled { manager.isEnabled = true }
@@ -177,7 +170,8 @@ final class Phone {
 
     /// The kill switch. Without it, traffic can leave directly while the VPN
     /// connects, or after iOS ended it. iOS reads this when the VPN starts, so
-    /// a running one starts again.
+    /// a running one starts again. It doesn't always block after a crash, so
+    /// On Demand also starts the VPN again then. See DemandRules.vpnRules.
     func setBlocking(_ on: Bool) async {
         wantsBlocking = on
         for _ in 0..<300 where savingRules { try? await Task.sleep(for: .milliseconds(100)) }
@@ -192,10 +186,13 @@ final class Phone {
         // that a hostname started still counts as turned off by you.
         let restarts = vpnOn
         if restarts { VPNSwitch.paused = false }
+        var next = manager.demand
+        if on { next.paused = restarts ? nil : true }
         do {
             proto.includeAllNetworks = on
             proto.excludeLocalNetworks = true // printers, AirPlay
             manager.protocolConfiguration = proto
+            try manager.setDemand(next)
             try await manager.saveToPreferences()
             try await manager.loadFromPreferences()
         } catch {
@@ -207,8 +204,15 @@ final class Phone {
         watch()
         guard restarts else { return }
         manager.connection.stopVPNTunnel()
-        for _ in 0..<100 where manager.connection.status != .disconnected { try? await Task.sleep(for: .milliseconds(200)) }
-        // On Demand may have started it already, and a widget may have turned it off.
+        // On Demand may start it before this sees that it stopped.
+        var stopping = false
+        for _ in 0..<100 {
+            let status = manager.connection.status
+            if status == .disconnected || stopping && VPNSwitch.isOn(status) { break }
+            if status == .disconnecting { stopping = true }
+            try? await Task.sleep(for: .milliseconds(200))
+        }
+        // A widget may have turned it off.
         guard manager.connection.status == .disconnected, !VPNSwitch.paused else { return }
         do { try manager.connection.startVPNTunnel(options: ["manual": NSNumber(value: true)]) } catch { vpnError = Self.describe(error) }
     }
@@ -223,11 +227,10 @@ final class Phone {
     }
 
     private func watch() {
-        rules = DemandRules.load(manager?.protocolConfiguration)
-        rules.enabled = manager?.isOnDemandEnabled == true
+        rules = manager?.demand ?? DemandRules()
         onDemand = rules.enabled && manager?.isEnabled == true
         vpnStatus = manager?.connection.status ?? .invalid
-        blocking = manager?.protocolConfiguration?.includeAllNetworks == true
+        blocking = manager?.blocks == true
         PhoneTransport.session = manager?.connection as? NETunnelProviderSession
         guard observer == nil else { return }
         observer = NotificationCenter.default.addObserver(forName: .NEVPNStatusDidChange, object: nil, queue: .main) { [weak self] _ in
@@ -313,7 +316,7 @@ final class Phone {
     /// Forgets the phone's tailnets and logins, and the VPN.
     func reset() async {
         stopInApp()
-        if rules.enabled { await setOnDemand(false) }
+        if rules.enabled || blocking { await setOnDemand(false, paused: true) }
         manager?.connection.stopVPNTunnel()
         await removeVPN()
         VPNSwitch.paused = false

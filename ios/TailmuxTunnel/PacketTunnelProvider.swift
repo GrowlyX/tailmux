@@ -23,7 +23,9 @@ final class PacketTunnelProvider: NEPacketTunnelProvider, @unchecked Sendable {
         let manual = options?["manual"] as? Bool == true
         DiagnosticLog.write("tunnel: starting (\(manual ? "from the app" : "by iOS"))")
         do {
-            try await start(manual: manual)
+            // With the kill switch iOS only starts this again after it failed,
+            // not for a hostname, so what was connected comes back.
+            try await start(manual: manual || protocolConfiguration.includeAllNetworks)
         } catch {
             DiagnosticLog.write("tunnel: did not start: \(error.localizedDescription)")
             throw error

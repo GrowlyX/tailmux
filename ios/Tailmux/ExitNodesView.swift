@@ -137,7 +137,7 @@ struct ExitNodesView: View {
                     Notice(text: "Turn it or the VPN off before you update Tailmux. Otherwise this iPhone can stay offline until you restart it.")
                 }
             }
-            Text("Only while an exit node is on. Your local network still works, and turning the VPN off ends it.")
+            Text("Only while an exit node is on. Your local network still works, and turning the VPN off in Tailmux ends it.")
                 .font(.caption).foregroundStyle(Theme.fg2).padding(.horizontal, 9).padding(.bottom, 4)
         }
     }
