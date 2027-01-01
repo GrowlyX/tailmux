@@ -6,8 +6,10 @@ enum Shared {
     /// Both come from Signing.xcconfig, through each target's Info.plist
     /// and bundle ID.
     static let appGroup = Bundle.main.object(forInfoDictionaryKey: "TailmuxAppGroup") as? String ?? ""
-    /// Only right in the app: the tunnel is the app's ID plus ".tunnel".
-    static let tunnelBundleID = (Bundle.main.bundleIdentifier ?? "") + ".tunnel"
+    /// The app's ID plus ".tunnel". The widget extension has the app's ID in
+    /// its Info.plist. Not meaningful in the tunnel itself.
+    static let tunnelBundleID = (Bundle.main.object(forInfoDictionaryKey: "TailmuxBundleID") as? String
+        ?? Bundle.main.bundleIdentifier ?? "") + ".tunnel"
 
     /// The phone's own tailmux, wherever it runs (app or tunnel).
     static let apiURL = URL(string: "tailmux://phone")!

@@ -222,6 +222,14 @@ func (i *instance) stop() {
 	}
 }
 
+// TailmuxDisableLogUploads keeps the Tailscale nodes' logs off Tailscale's
+// servers. It lasts for the process.
+//
+//export TailmuxDisableLogUploads
+func TailmuxDisableLogUploads() {
+	mux.DisableLogUploads("log uploads are off. Turn on Settings > Data use > Send logs to Tailscale, then restart tailmux.")
+}
+
 //export TailmuxRepair
 func TailmuxRepair() {
 	mu.Lock()

@@ -157,6 +157,7 @@ func (s *System) newDevice() (*Engine, error) {
 	if f, ok := s.os.(interface{ dnsUpstreams() []netip.AddrPort }); ok {
 		eng.upstreams = f.dnsUpstreams
 	}
+	_, eng.retryUnclaimed = s.os.(*externalOS)
 	if err := s.os.up(ifname, s.fake.Gateway(), s.fake.Prefix(), s.cfg.TUN.MTU); err != nil {
 		s.os.close(ifname) // policy rules outlive the link
 		eng.close()

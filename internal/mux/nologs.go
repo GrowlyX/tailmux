@@ -6,6 +6,7 @@ import (
 	"sync/atomic"
 
 	"tailscale.com/envknob"
+	"tailscale.com/logtail"
 )
 
 // Tailscale's no-logs mode is process-wide, and so is shared by every
@@ -17,16 +18,35 @@ import (
 // WantRunning to false, so one Headscale tailnet stops another tailnet.
 // tailmux can't keep the two apart, but it can say what happened.
 
-// noLogsAtStart is whether no-logs mode came from the environment rather
-// than from a control server.
-var noLogsAtStart = envknob.NoLogsNoSupport()
+// noLogsFix is how to turn log uploads back on when the environment or
+// tailmux itself turned them off. Without it, a control server did.
+var noLogsFix atomic.Pointer[string]
+
+var noLogsEnvFix = "TS_NO_LOGS_NO_SUPPORT is set for tailmux. Unset it and restart tailmux."
+
+func init() {
+	if envknob.NoLogsNoSupport() {
+		noLogsFix.Store(&noLogsEnvFix)
+	}
+}
+
+// DisableLogUploads stops the Tailscale nodes in this process from sending
+// their logs to Tailscale, which they otherwise do whatever the control
+// server. It works at any time, also for running nodes, and can't be undone
+// in-process. fix tells the user of a tailnet that requires logging what to
+// change.
+func DisableLogUploads(fix string) {
+	noLogsFix.Store(&fix)
+	envknob.SetNoLogsNoSupport()
+	logtail.Disable()
+}
 
 var noLogsNoted atomic.Bool
 
 // noLogsFromControl reports whether a control server turned on no-logs
 // mode for this process.
 func noLogsFromControl() bool {
-	return !noLogsAtStart && envknob.NoLogsNoSupport()
+	return noLogsFix.Load() == nil && envknob.NoLogsNoSupport()
 }
 
 // noteNoLogsFromControl logs, once, that a control server turned off log
@@ -47,8 +67,8 @@ func explainErrMessage(msg string) string {
 		return "This tailnet requires logging, but another tailnet's control server turned off log uploads for all of tailmux. " +
 			"Headscale does this when logtail.enabled is false: set it to true, restart Headscale, then restart tailmux."
 	}
-	if envknob.NoLogsNoSupport() {
-		return "This tailnet requires logging, but TS_NO_LOGS_NO_SUPPORT is set for tailmux. Unset it and restart tailmux."
+	if fix := noLogsFix.Load(); fix != nil {
+		return "This tailnet requires logging, but " + *fix
 	}
 	return msg
 }

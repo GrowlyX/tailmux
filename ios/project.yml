@@ -22,11 +22,13 @@ targets:
     sources:
       - Tailmux
       - Shared
+      - Intents
       # The daemon's JSON shapes and client, shared with the menu bar app.
       - path: ../macos/TailmuxBar/Sources/TailmuxBar/API.swift
         group: Shared
     dependencies:
       - target: TailmuxTunnel
+      - target: TailmuxWidgets
       - framework: build/TailmuxCore.xcframework
         embed: false
       - sdk: NetworkExtension.framework
@@ -94,6 +96,44 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         APPLICATION_EXTENSION_API_ONLY: YES
+
+  # The home screen widget and the Control Center toggle. They switch the
+  # VPN themselves, so they need the same entitlements as the app. Intents
+  # stays out of the tunnel: WidgetKit and SwiftUI would cost it memory.
+  TailmuxWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - TailmuxWidgets
+      - Intents
+      - Shared/Shared.swift
+      - Shared/Credentials.swift
+      - Shared/DemandRules.swift
+    dependencies:
+      - sdk: NetworkExtension.framework
+      - sdk: Security.framework
+      - sdk: SwiftUI.framework
+      - sdk: WidgetKit.framework
+    info:
+      path: TailmuxWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: tailmux
+        TailmuxAppGroup: $(TAILMUX_APP_GROUP)
+        TailmuxBundleID: $(TAILMUX_BUNDLE_ID)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: TailmuxWidgets/TailmuxWidgets.entitlements
+      properties:
+        com.apple.developer.networking.networkextension: [packet-tunnel-provider]
+        com.apple.security.application-groups: [$(TAILMUX_APP_GROUP)]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(TAILMUX_BUNDLE_ID).widgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: NO
+        APPLICATION_EXTENSION_API_ONLY: YES
+        OTHER_LDFLAGS: [] # no Go in here
 
   TailmuxUITests:
     type: bundle.ui-testing

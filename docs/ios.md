@@ -23,14 +23,17 @@ The app has four tabs:
 ## Onboarding
 
 1. **Welcome.**
-2. **Where are your tailnets?** Pick "On this iPhone". The simulator also offers "On my Mac".
-3. On this iPhone:
+2. **Your data**: what leaves the phone and where it goes. It stays available
+   in **Settings > Data use**, next to the switch for sending logs to
+   Tailscale, which is off. The full text is the [privacy policy](privacy.md).
+3. **Where are your tailnets?** Pick "On this iPhone". The simulator also offers "On my Mac".
+4. On this iPhone:
    - **Add a tailnet**: a name (it becomes `host.<name>`), a login server
      (Tailscale, or a custom URL for Headscale), and an optional auth key.
    - **Install the VPN**: iOS asks you to allow adding a VPN configuration.
    - **Sign in**: each tailnet without an auth key shows a **Sign in** button
      that opens its login page. You can add more tailnets here.
-4. On my Mac: enter the daemon's address. See [below](#reaching-a-mac).
+5. On my Mac: enter the daemon's address. See [below](#reaching-a-mac).
 
 ## How the VPN works
 
@@ -56,7 +59,9 @@ through the tailnets, without a direct fallback.
 
 New tailnets default to Shields Up. Peers only ignores advertised subnets
 and remote DNS settings. Change both later on the tailnet's page, which
-reconnects it without signing out. Existing tailnets keep their policies. Enrollment keys move to the shared Keychain
+reconnects it without signing out. **Keep own DNS**, on the same page, ignores
+only the tailnet's "Override local DNS", so names no tailnet claims keep using
+the iPhone's own DNS. Existing tailnets keep their policies. Enrollment keys move to the shared Keychain
 on startup. Authorize the same App Group on both targets. Test adding a
 second network, restarting the VPN after unlock and deleting a network.
 Check that the config holds only Keychain references and that the old
@@ -98,6 +103,25 @@ A file that arrives while the app is closed waits in the tunnel, and the Devices
 tab shows a badge once you open the app. There is no notification. Transfers run
 one at a time and stop when the VPN does. Files pass from disk to disk, so their
 size doesn't count towards the tunnel's memory limit.
+
+## Widget, Control Center and Shortcuts
+
+These switch the VPN without opening the app. Install the VPN in the app first.
+
+- **Home screen widget**: lists your tailnets and turns the VPN on or off.
+- **Control Center** (iOS 18 and later): a tailmux toggle, also for the Lock
+  Screen and the Action button.
+- **Shortcuts and Siri**: turn tailmux on or off, turn one tailnet on or off
+  while the VPN is on, and ask whether it is on. Use them in automations, for
+  example to turn tailmux on when you leave home.
+
+Turning the VPN off this way pauses VPN On Demand until you turn the VPN on
+again, as in the app. A change made in iOS Settings shows in the widget the
+next time you open the app, or within about half an hour: the tunnel doesn't
+update it, to save memory.
+
+The widget extension (`ios/TailmuxWidgets`) needs its own bundle ID, with the
+same Network Extension and App Groups capabilities as the app and the tunnel.
 
 ## Diagnostics log
 

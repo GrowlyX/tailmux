@@ -35,6 +35,11 @@ struct SettingsView: View {
             }
 
             Section {
+                NavigationLink("Data use") { DataUseView() }
+                    .accessibilityIdentifier("data-use")
+            }
+
+            Section {
                 Button("Set up again", role: .destructive) { confirmReset = true }
                     .accessibilityIdentifier("reset")
             } footer: {
