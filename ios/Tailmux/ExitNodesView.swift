@@ -91,7 +91,8 @@ struct ExitNodesView: View {
             HStack(alignment: .top, spacing: 2) {
                 StartStop()
                 if let exit = store.exitNode {
-                    PathLine(state: exit.active ? .made : .failed)
+                    let active = exit.active && !vpnOff
+                    PathLine(state: active ? .made : .failed)
                     PathStop(exit.location?.city ?? exit.location?.country ?? exit.displayName, detail: exit.location?.country ?? exit.tailnet) {
                         if let flag = exit.location?.flag, !flag.isEmpty {
                             Text(flag).font(.system(size: 26))
@@ -99,18 +100,23 @@ struct ExitNodesView: View {
                             OSIcon(os: store.peer(exit.tailnet, exit.displayName)?.os, size: 23)
                         }
                     }
-                    PathLine(state: exit.active ? .made : .idle)
+                    PathLine(state: active ? .made : .idle)
                 } else {
                     PathLine(state: .idle)
                 }
                 PathStop("Internet") { Image(systemName: "globe").font(.system(size: 23)) }
             }
             .padding(.top, 8)
-            if let exit = store.exitNode, !exit.active {
+            if vpnOff, store.exitNode != nil {
+                Notice(text: phone.vpnError ?? "The VPN is off.")
+            } else if let exit = store.exitNode, !exit.active {
                 Notice(text: "Blocked: \(exit.error ?? "the exit node isn't available")")
             }
         }
     }
+
+    /// What tailmux said last about the exit node doesn't count then.
+    private var vpnOff: Bool { store.mode == .phone && phone.vpnInstalled && !phone.vpnOn }
 
     private var killSwitch: some View {
         Pane {

@@ -59,7 +59,8 @@ With an exit node, tailmux sends nothing around it: if the node goes away,
 requests fail. That holds only while the tunnel runs. The **Kill switch** on the
 exit node page closes the rest, by setting `includeAllNetworks` on the VPN. iOS
 then blocks the internet while the VPN connects and after the tunnel crashed,
-until you turn the VPN off. The local network stays reachable. The app sets it
+even though iOS then shows the VPN as off. Turn the VPN on again, or on and then
+off to go without it. The local network stays reachable. The app sets it
 only while an exit node is on, since without one everything would be blocked, and
 each change reconnects the VPN. Turn it or the VPN off before you update the app.
 iOS can otherwise stay without any network until you restart the phone, a bug
