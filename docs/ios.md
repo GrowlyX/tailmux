@@ -14,7 +14,8 @@ The app has four tabs:
   Below that, a switch per tailnet, live throughput, and the exit node. A
   tailnet's page has its IPs, subnet routes, Tailnet Lock state with the
   signing command, and sign-in and sign-out.
-- **Devices**: every device in every tailnet, searchable by name or IP.
+- **Devices**: every device in every tailnet, with what it runs and when an
+  offline one was last seen. Search by name, IP or system.
   **Files**, at the top, sends and receives files with [Taildrop](#files).
 - **Reach**: type `web.home` or `10.0.0.5:8080`. The app shows which tailnet
   tailmux picks and why, then fetches the address through tailmux.
