@@ -33,7 +33,10 @@ struct TailnetStatus: Decodable, Identifiable {
     var routes: [String]?
     var error: String?
     var lock: LockStatus?
+    var paused: String?
 
+    /// tailmux shut it down by itself, on the iPhone when memory runs out.
+    var isPaused: Bool { !enabled && !(paused ?? "").isEmpty }
     /// Tailnet Lock is on and nobody has signed this device yet: it's
     /// logged in, but the tailnet's devices ignore it.
     var needsSignature: Bool { lock.map { $0.enabled && !$0.signed } ?? false }

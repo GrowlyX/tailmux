@@ -104,13 +104,7 @@ func TestStartOnce(t *testing.T) {
 	}
 }
 
-func (t *Tailnet) hasStarted() bool {
-	t.startMu.Lock()
-	defer t.startMu.Unlock()
-	return t.started
-}
-
-// With StartInTurn a tailnet starts once the one before it has connected,
+// With Room a tailnet starts once the one before it has connected,
 // and one that can't connect doesn't hold up the rest for good.
 func TestStartInTurn(t *testing.T) {
 	if testing.Short() {
@@ -136,7 +130,7 @@ func TestStartInTurn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(cfg.StateDir, "disabled.json"), []byte(`["last"]`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	m := New(cfg, Options{MemStore: true, StartInTurn: true})
+	m := New(cfg, Options{MemStore: true, Room: roomFunc(func(bool) bool { return true })})
 	defer m.Close()
 	started := make(chan error, 1)
 	begun := time.Now()

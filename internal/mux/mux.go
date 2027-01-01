@@ -28,7 +28,11 @@ type Mux struct {
 	opts     Options
 	tmu      sync.RWMutex // guards tailnets, byName, ctx
 	tailnets []*Tailnet
+	asked    map[string]int // tailnets the user turned on, latest highest
 	byName   map[string]*Tailnet
+	nodesMu  sync.Mutex      // see lockNodes
+	turnMu   sync.Mutex      // see takeTurn
+	stopped  time.Time       // when a node was last stopped, under the nodes' lock
 	ctx      context.Context // set by Start; tailnets added later start with it
 	router   atomic.Pointer[Router]
 	exitCfg  atomic.Pointer[ExitNodeConfig]
@@ -74,17 +78,28 @@ type Options struct {
 	ResolveAuthKey func(string) string
 	Verbose        bool
 	MemStore       bool
-	// StartInTurn starts each tailnet once the one before has connected,
-	// not all at once. A node needs the most memory while it takes in its
-	// first netmaps, and iOS ends a VPN that uses too much. On Demand
-	// starts its tailnets together either way.
-	StartInTurn bool
+	// Room, if set, watches how much memory tailnets take. A
+	// node needs the most memory while it takes in its first netmaps, and
+	// iOS ends a VPN that uses too much, so Start then starts each tailnet
+	// once the one before has connected, and leaves those paused that
+	// don't fit. Enabling one that doesn't fit pauses another, and
+	// disabling one shuts its node down.
+	Room Room
+}
+
+// Room knows how much memory is left.
+type Room interface {
+	// More reports whether one more tailnet fits. It is asked before each
+	// one starts. last means that nothing else can make way for it.
+	More(last bool) bool
+	// Connected tells that the tailnet asked about has connected.
+	Connected()
 }
 
 func New(cfg *Config, o Options) *Mux {
 	m := &Mux{cfg: cfg, opts: o, byName: map[string]*Tailnet{}, cache: map[string]cacheEntry{}, verbose: o.Verbose}
 	m.direct.Timeout = 15 * time.Second
-	opts := tailnetOpts{stateDir: cfg.StateDir, verbose: o.Verbose, memStore: o.MemStore, pins: cfg.pins()}
+	opts := m.tailnetOpts()
 	for i, tc := range cfg.Tailnets {
 		if o.ResolveAuthKey != nil {
 			tc.AuthKey = o.ResolveAuthKey(tc.AuthKey)
@@ -96,12 +111,10 @@ func New(cfg *Config, o Options) *Mux {
 		m.tailnets = append(m.tailnets, t)
 		m.byName[tc.Name] = t
 	}
-	if o.StartInTurn {
-		// Before anyone can switch them: Start takes a while.
+	if o.Room != nil {
 		disabled := m.loadDisabled()
 		for _, t := range m.tailnets {
-			t.disabled.Store(disabled[t.cfg.State])
-			t.queued.Store(true)
+			t.disabled.Store(disabled[t.cfg.State]) // it won't get a node
 		}
 	}
 	if cfg.ExitNode != nil {
@@ -118,6 +131,10 @@ func (m *Mux) Start(ctx context.Context) error {
 	m.tmu.Lock()
 	m.ctx = ctx
 	m.tmu.Unlock()
+	if m.opts.Room != nil {
+		go m.sampleTraffic(ctx)
+		return m.startInTurn(ctx)
+	}
 	if d := m.demand; d != nil {
 		d.Lock()
 		defer d.Unlock()
@@ -125,10 +142,6 @@ func (m *Mux) Start(ctx context.Context) error {
 		return m.applyDemand()
 	}
 	list := m.list()
-	if m.opts.StartInTurn {
-		go m.sampleTraffic(ctx)
-		return m.startInTurn(ctx, list)
-	}
 	var wg sync.WaitGroup
 	errs := make([]error, len(list))
 	for i, t := range list {
@@ -148,32 +161,6 @@ func (m *Mux) Start(ctx context.Context) error {
 		}
 	}
 	go m.sampleTraffic(ctx)
-	return errors.Join(errs...)
-}
-
-// startInTurn is Start for Options.StartInTurn. A tailnet that doesn't
-// connect holds up the ones after it for startWait at most.
-func (m *Mux) startInTurn(ctx context.Context, list []*Tailnet) error {
-	var errs []error
-	for i, t := range list {
-		if ctx.Err() != nil {
-			break
-		}
-		if m.get(t.cfg.Name) != t {
-			continue // removed or replaced while the ones before it started
-		}
-		t.queued.Store(false)
-		err := t.start(ctx)
-		if errors.Is(err, net.ErrClosed) && m.get(t.cfg.Name) != t {
-			continue // removed or replaced just now
-		}
-		errs = append(errs, err)
-		if !t.Enabled() { // as saved, or as switched since
-			errs = append(errs, t.setEnabled(ctx, false))
-		} else if err == nil && i < len(list)-1 {
-			t.settle(ctx)
-		}
-	}
 	return errors.Join(errs...)
 }
 

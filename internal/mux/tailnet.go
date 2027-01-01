@@ -35,12 +35,12 @@ type Tailnet struct {
 	onChange     func()
 	traffic      traffic
 	disabled     atomic.Bool
+	paused       atomic.Pointer[string] // why Mux.PauseOne shut it down; nil when it didn't
 
 	startMu   sync.Mutex  // serializes initialization and cleanup
 	started   bool        // tsnet cleans up its own failed Start
 	up        atomic.Bool // start finished; before that srv.Dial would start the node itself
 	closed    bool        // it must not start any more: another node may have its login
-	queued    atomic.Bool // Options.StartInTurn will start it
 	stopWatch context.CancelFunc
 	refreshMu sync.Mutex // serializes refresh so stale snapshots cannot overwrite newer state
 
@@ -173,7 +173,7 @@ func (t *Tailnet) start(ctx context.Context) error {
 const peersEvery = 30 * time.Second
 
 // startWait is how long a tailnet may take to connect before the next one
-// starts anyway (Options.StartInTurn), and settleWait how long the next
+// starts anyway (Options.Room), and settleWait how long the next
 // one waits after that, for the netmaps that follow the first.
 const (
 	startWait  = 5 * time.Second
@@ -633,6 +633,9 @@ func (t *Tailnet) Snapshot() Snapshot {
 }
 
 func (t *Tailnet) Dial(ctx context.Context, network, addr string) (net.Conn, error) {
+	if err := t.pausedErr(); err != nil {
+		return nil, err
+	}
 	if !t.Enabled() {
 		return nil, fmt.Errorf("tailnet %s is disabled", t.cfg.Name)
 	}
@@ -669,6 +672,9 @@ func (t *Tailnet) Enabled() bool { return !t.disabled.Load() }
 // pings can come before that: a tailnet's alias is routed to it whatever its
 // state.
 func (t *Tailnet) notUp() error {
+	if err := t.pausedErr(); err != nil {
+		return err
+	}
 	if t.up.Load() {
 		return nil
 	}
@@ -738,6 +744,9 @@ func (t *Tailnet) logout(ctx context.Context) error {
 // a resolver that only exists inside the tailnet.
 // Everything else (MagicDNS, ExtraRecords) uses the node's resolver.
 func (t *Tailnet) Resolve(ctx context.Context, name string) ([]netip.Addr, error) {
+	if err := t.pausedErr(); err != nil {
+		return nil, err
+	}
 	if ips := t.extraRecord(name); len(ips) > 0 {
 		return ips, nil
 	}
@@ -971,12 +980,18 @@ type TailnetStatus struct {
 	Lock *LockStatus `json:"lock,omitempty"`
 	// ServeError says why the config's serve entries aren't applied.
 	ServeError string `json:"serve_error,omitempty"`
+	// Paused says why tailmux shut the tailnet down by itself. Enabling
+	// it starts it again.
+	Paused string `json:"paused,omitempty"`
 }
 
 func (t *Tailnet) Status() TailnetStatus {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	s := TailnetStatus{Name: t.cfg.Name, Enabled: t.Enabled(), State: t.state, AuthURL: t.authURL, Suffix: t.snap.Suffix, SplitDNS: t.snap.SplitDNS, Error: t.err, Lock: t.lock, ServeError: t.serveErr}
+	if why := t.paused.Load(); why != nil {
+		s.Paused = *why
+	}
 	if s.Error == "" {
 		// The backend can say Running for a while after it has decided
 		// to stop, so show this whatever the state.
