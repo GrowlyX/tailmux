@@ -1,6 +1,37 @@
 import AppIntents
 import NetworkExtension
 
+// Only in the app. With the app closed, iOS runs an intent that the widget
+// extension has too in there, where it can't find TailmuxShortcuts and fails.
+
+struct SetVPN: AppIntent {
+    static let title: LocalizedStringResource = "Turn tailmux On or Off"
+    static let description = IntentDescription("Turns the tailmux VPN on or off.")
+    static var parameterSummary: some ParameterSummary { Summary("Turn tailmux \(\.$on)") }
+
+    @Parameter(title: "On", default: true, displayName: .init(true: "on", false: "off"))
+    var on: Bool
+
+    init() {}
+    init(on: Bool) { self.on = on }
+
+    func perform() async throws -> some IntentResult {
+        defer { Kind.reload() }
+        try await VPNSwitch.set(on)
+        return .result()
+    }
+}
+
+struct IsVPNOn: AppIntent {
+    static let title: LocalizedStringResource = "Is tailmux On?"
+    static let description = IntentDescription("Tells whether the tailmux VPN is on.")
+
+    func perform() async throws -> some IntentResult & ReturnsValue<Bool> & ProvidesDialog {
+        let on = await VPNSwitch.isOn()
+        return .result(value: on, dialog: on ? "tailmux is on." : "tailmux is off.")
+    }
+}
+
 struct TailnetEntity: AppEntity {
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Tailnet"
     static let defaultQuery = TailnetQuery()
