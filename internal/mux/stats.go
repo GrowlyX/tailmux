@@ -167,7 +167,7 @@ func (m *Mux) SetEnabled(ctx context.Context, name string, on bool) error {
 	if t == nil {
 		return os.ErrNotExist
 	}
-	if on {
+	if on && !t.queued.Load() {
 		if err := m.startIfOff(t); err != nil {
 			return err
 		}

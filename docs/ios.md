@@ -64,8 +64,14 @@ ports 41055 and 41056 are closed.
 iOS runs one VPN at a time. Turning on tailmux's stops the official Tailscale
 app's, and the other way round. An app's On Demand rules rest until you turn
 its VPN on again. iOS also stops a VPN extension that uses more than about
-50 MB. tailmux caps its Go heap at 36 MB. In the simulator, two lab tailnets
-added about 8 MB to the app's footprint, but large tailnets will use more.
+50 MB. The tunnel limits Go to two processors and collects garbage earlier
+to keep memory use down. Go's 42 MiB soft limit includes stacks and runtime
+metadata. Large tailnets can still push the extension over the iOS limit.
+
+A tailnet needs the most memory while it connects, so on iOS the tailnets
+connect one after another, in the order of the list. One that can't connect
+holds up the next for five seconds at most. With On Demand they still connect
+together.
 
 ## Diagnostics log
 

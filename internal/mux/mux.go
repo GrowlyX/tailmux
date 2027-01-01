@@ -74,6 +74,11 @@ type Options struct {
 	ResolveAuthKey func(string) string
 	Verbose        bool
 	MemStore       bool
+	// StartInTurn starts each tailnet once the one before has connected,
+	// not all at once. A node needs the most memory while it takes in its
+	// first netmaps, and iOS ends a VPN that uses too much. On Demand
+	// starts its tailnets together either way.
+	StartInTurn bool
 }
 
 func New(cfg *Config, o Options) *Mux {
@@ -90,6 +95,14 @@ func New(cfg *Config, o Options) *Mux {
 		}
 		m.tailnets = append(m.tailnets, t)
 		m.byName[tc.Name] = t
+	}
+	if o.StartInTurn {
+		// Before anyone can switch them: Start takes a while.
+		disabled := m.loadDisabled()
+		for _, t := range m.tailnets {
+			t.disabled.Store(disabled[t.cfg.State])
+			t.queued.Store(true)
+		}
 	}
 	if cfg.ExitNode != nil {
 		e := *cfg.ExitNode
@@ -112,6 +125,10 @@ func (m *Mux) Start(ctx context.Context) error {
 		return m.applyDemand()
 	}
 	list := m.list()
+	if m.opts.StartInTurn {
+		go m.sampleTraffic(ctx)
+		return m.startInTurn(ctx, list)
+	}
 	var wg sync.WaitGroup
 	errs := make([]error, len(list))
 	for i, t := range list {
@@ -131,6 +148,32 @@ func (m *Mux) Start(ctx context.Context) error {
 		}
 	}
 	go m.sampleTraffic(ctx)
+	return errors.Join(errs...)
+}
+
+// startInTurn is Start for Options.StartInTurn. A tailnet that doesn't
+// connect holds up the ones after it for startWait at most.
+func (m *Mux) startInTurn(ctx context.Context, list []*Tailnet) error {
+	var errs []error
+	for i, t := range list {
+		if ctx.Err() != nil {
+			break
+		}
+		if m.get(t.cfg.Name) != t {
+			continue // removed or replaced while the ones before it started
+		}
+		t.queued.Store(false)
+		err := t.start(ctx)
+		if errors.Is(err, net.ErrClosed) && m.get(t.cfg.Name) != t {
+			continue // removed or replaced just now
+		}
+		errs = append(errs, err)
+		if !t.Enabled() { // as saved, or as switched since
+			errs = append(errs, t.setEnabled(ctx, false))
+		} else if err == nil && i < len(list)-1 {
+			t.settle(ctx)
+		}
+	}
 	return errors.Join(errs...)
 }
 
