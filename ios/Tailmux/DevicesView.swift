@@ -38,7 +38,6 @@ struct DevicesView: View {
         }
         .searchable(text: $query, prompt: "Name, IP or system")
         .navigationTitle("Devices")
-        .navigationBarTitleDisplayMode(.inline)
         .refreshable { await store.refreshSlow() }
     }
 }

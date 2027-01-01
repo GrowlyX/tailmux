@@ -36,8 +36,10 @@ type Tailnet struct {
 	traffic      traffic
 	disabled     atomic.Bool
 
-	startMu   sync.Mutex // serializes initialization and cleanup
-	started   bool       // tsnet cleans up its own failed Start
+	startMu   sync.Mutex  // serializes initialization and cleanup
+	started   bool        // tsnet cleans up its own failed Start
+	up        atomic.Bool // start finished; before that srv.Dial would start the node itself
+	stopWatch context.CancelFunc
 	refreshMu sync.Mutex // serializes refresh so stale snapshots cannot overwrite newer state
 
 	mu      sync.Mutex
@@ -150,6 +152,8 @@ func (t *Tailnet) start(ctx context.Context) error {
 	if _, err := lc.EditPrefs(ctx, prefs); err != nil {
 		return fmt.Errorf("%s: set prefs: %w", t.cfg.Name, err)
 	}
+	t.up.Store(true)
+	ctx, t.stopWatch = context.WithCancel(ctx)
 	go t.watch(ctx)
 	return nil
 }
@@ -270,7 +274,7 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 	t.mu.Lock()
 	wasActive := t.snap.Running || t.snap.Reconnecting
 	t.mu.Unlock()
-	snap.Reconnecting = !snap.Running && t.Enabled() && wasActive && st.BackendState == ipn.Starting.String()
+	snap.Reconnecting = !snap.Running && t.Enabled() && wasActive && (st.BackendState == ipn.Starting.String() || st.BackendState == ipn.NoState.String())
 	if st.CurrentTailnet != nil {
 		snap.Suffix = strings.Trim(st.CurrentTailnet.MagicDNSSuffix, ".")
 	}
@@ -343,13 +347,15 @@ func (t *Tailnet) refreshLocked(ctx context.Context) bool {
 	slices.Sort(snap.SplitDNS)
 
 	t.mu.Lock()
-	if snap.Running && !dnsOK {
-		// A slow DNS-config fetch shouldn't drop split-DNS routing;
-		// keep the last known config until the next refresh.
-		snap.SplitDNS, splitRes, extraRecs = t.snap.SplitDNS, t.splitRes, t.extraRecs
-	}
 	if snap.Running && !dnsOK || snap.Reconnecting {
+		// Neither a slow DNS-config fetch nor a reconnect should drop
+		// split-DNS routing; keep the last known config until the next refresh.
+		snap.SplitDNS, splitRes, extraRecs = t.snap.SplitDNS, t.splitRes, t.extraRecs
 		snap.OverrideDNS = t.snap.OverrideDNS
+	}
+	if snap.Reconnecting && len(snap.Peers) == 0 {
+		// A new node (SetPolicy) has no netmap yet.
+		snap.Peers, snap.Suffix = t.snap.Peers, t.snap.Suffix
 	}
 	changed := !snapEqual(t.snap, snap)
 	t.snap = snap
@@ -503,6 +509,9 @@ func (t *Tailnet) Dial(ctx context.Context, network, addr string) (net.Conn, err
 	if !t.Enabled() {
 		return nil, fmt.Errorf("tailnet %s is disabled", t.cfg.Name)
 	}
+	if err := t.notUp(); err != nil {
+		return nil, err
+	}
 	c, err := t.srv.Dial(ctx, network, addr)
 	if err != nil {
 		return nil, err
@@ -514,6 +523,9 @@ func (t *Tailnet) Dial(ctx context.Context, network, addr string) (net.Conn, err
 // Ping sends an ICMP echo through the tailnet (to a peer or anything
 // behind a subnet router) and waits for the answer.
 func (t *Tailnet) Ping(ctx context.Context, ip netip.Addr) error {
+	if err := t.notUp(); err != nil {
+		return err
+	}
 	res, err := t.lc.Ping(ctx, ip, tailcfg.PingICMP)
 	if err != nil {
 		return err
@@ -525,6 +537,14 @@ func (t *Tailnet) Ping(ctx context.Context, ip netip.Addr) error {
 }
 
 func (t *Tailnet) Enabled() bool { return !t.disabled.Load() }
+
+// notUp is the error for using the node before start has finished.
+func (t *Tailnet) notUp() error {
+	if t.up.Load() {
+		return nil
+	}
+	return fmt.Errorf("tailnet %s is not running", t.cfg.Name)
+}
 
 func (t *Tailnet) setEnabled(ctx context.Context, on bool) error {
 	t.disabled.Store(!on)
@@ -594,6 +614,9 @@ func (t *Tailnet) Resolve(ctx context.Context, name string) ([]netip.Addr, error
 	}
 	if res := t.Resolvers(name); len(res) > 0 {
 		return t.resolveVia(ctx, name, res)
+	}
+	if err := t.notUp(); err != nil {
+		return nil, err
 	}
 	var out []netip.Addr
 	var firstErr error
@@ -692,6 +715,9 @@ func (t *Tailnet) resolveVia(ctx context.Context, name string, resolvers []netip
 // tailnet.
 func (t *Tailnet) DialResolver(ctx context.Context, network string, ap netip.AddrPort) (net.Conn, error) {
 	if t.owns(ap.Addr()) {
+		if err := t.notUp(); err != nil {
+			return nil, err
+		}
 		return t.srv.Dial(ctx, network, ap.String())
 	}
 	return DialDirect(ctx, network, ap)
@@ -718,6 +744,9 @@ func (t *Tailnet) QueryDNS(ctx context.Context, name string, qt dnsmessage.Type)
 	s, ok := queryDNSTypes[qt]
 	if !ok {
 		return nil, ErrUnsupportedQuery
+	}
+	if err := t.notUp(); err != nil {
+		return nil, err
 	}
 	b, _, err := t.lc.QueryDNS(ctx, name, s)
 	return b, err
@@ -847,6 +876,9 @@ func (t *Tailnet) close() error {
 	defer t.startMu.Unlock()
 	if !t.started {
 		return nil
+	}
+	if t.stopWatch != nil {
+		t.stopWatch() // or it would keep the closed node in memory
 	}
 	return t.srv.Close()
 }

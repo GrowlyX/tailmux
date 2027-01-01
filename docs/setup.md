@@ -63,7 +63,12 @@ signing device, and use what it prints as that tailnet's `auth_key`.
 
 ## The config file
 
-`tailmux setup` writes this for you. It's plain JSON if you'd rather edit it by hand:
+`tailmux setup` writes this for you, in `~/.config/tailmux/config.json` or the
+path from Homebrew's formula. `tailmux service install` copies it once. From
+then on setup edits the service's config, which on Linux and Windows needs
+`sudo` or an Administrator terminal.
+
+It's plain JSON if you'd rather edit it by hand:
 
 ```json
 {
