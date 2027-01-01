@@ -105,6 +105,10 @@ const (
 	MethodNone   Method = "unsupported"
 )
 
+// ServiceBinary is the root-owned copy of the macOS app's daemon that its
+// service runs.
+const ServiceBinary = "/Library/PrivilegedHelperTools/com.github.growlyx.tailmux"
+
 // Detect works out how exe (a resolved path) was installed.
 func Detect(exe string) (m Method, brew string) {
 	if i := strings.Index(exe, "/Cellar/tailmux/"); i > 0 {
@@ -113,7 +117,7 @@ func Detect(exe string) (m Method, brew string) {
 			return MethodBrew, brew
 		}
 	}
-	if strings.Contains(exe, ".app/Contents/MacOS/") {
+	if strings.Contains(exe, ".app/Contents/MacOS/") || exe == ServiceBinary {
 		return MethodApp, ""
 	}
 	if strings.Contains(exe, "go-build") || strings.HasPrefix(filepath.Base(exe), "__debug") {

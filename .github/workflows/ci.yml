@@ -145,8 +145,13 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           sudo out/tailmux service install
-          for _ in $(seq 1 90); do out/tailmux status && exit 0; sleep 1; done
-          exit 1
+          for _ in $(seq 1 90); do out/tailmux status && break; sleep 1; done
+          out/tailmux status
+          # Root runs it, so only root may be able to change it.
+          bin=$(plutil -extract ProgramArguments.0 raw /Library/LaunchDaemons/com.github.growlyx.tailmux.plist)
+          pgrep -f "^$bin up"
+          [ "$(stat -f '%Su %Lp' "$bin")" = "root 755" ]
+          [ "$(stat -f '%Su' "$(dirname "$bin")")" = root ]
       - name: service log
         if: failure()
         run: curl -sf "http://127.0.0.1:1056/logs?n=200" | tr ',' '\n' | tail -80 || true

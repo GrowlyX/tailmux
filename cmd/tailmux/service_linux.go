@@ -101,5 +101,3 @@ func serviceStatus() error {
 	fmt.Printf("installed, %s\n", strings.TrimSpace(string(out)))
 	return nil
 }
-
-func replaceFile(tmp, dst string) error { return os.Rename(tmp, dst) }
