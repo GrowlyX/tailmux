@@ -250,8 +250,8 @@ final class Phone {
             let text = error.localizedDescription
             Task { @MainActor in
                 guard let self, self.vpnStatus == .disconnected else { return }
-                // iOS calls the VPN off now, but doesn't say that it blocks.
-                self.vpnError = self.blocking ? text + " The kill switch still blocks the internet. Turn the VPN on again, or on and then off to go without it." : text
+                // iOS calls the VPN off now. It usually still blocks, but doesn't say so.
+                self.vpnError = self.blocking ? text + " The kill switch usually still blocks the internet, but not always. Turn the VPN on again, or on and then off to go without it." : text
             }
         }
     }

@@ -126,7 +126,7 @@ struct ExitNodesView: View {
                     // Also while the VPN is off, when nobody says what the exit node is.
                     if !on { Task { await phone.setBlocking(false) } }
                 })) {
-                    SettingLabel("Kill switch", "Blocks the internet while the VPN connects or if it fails. Turning it on or off reconnects the VPN.")
+                    SettingLabel("Kill switch", "Blocks the internet while the VPN connects and usually if it crashes. Turning it on or off reconnects the VPN.")
                 }
                 .toggleStyle(PillSwitchStyle())
                 .disabled(phone.savingRules)
