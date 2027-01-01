@@ -91,6 +91,11 @@ func TailmuxStop() {
 	}
 }
 
+// TailmuxVersion returns the version of tailmux, which the caller frees.
+//
+//export TailmuxVersion
+func TailmuxVersion() *C.char { return C.CString(mux.Version) }
+
 // TailmuxFindTunnelFD returns the packet tunnel's utun descriptor in
 // this process, or -1. NEPacketTunnelFlow doesn't expose it.
 //
