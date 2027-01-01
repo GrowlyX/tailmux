@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"tailscale.com/client/local"
+	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/tailcfg"
 
 	"github.com/GrowlyX/tailmux/internal/mux"
@@ -32,6 +33,7 @@ type Files struct {
 	running       sync.WaitGroup
 	ctx           context.Context
 	cancel        context.CancelFunc
+	collecting    sync.Mutex // one request at a time picks what to collect
 
 	mu     sync.Mutex
 	lastID int
@@ -120,6 +122,8 @@ func (f *Files) Dispatch(ctx context.Context, m *mux.Mux, msg []byte) reply {
 	case "GET file-targets":
 		return jsonReply(targets(ctx, m))
 	case "POST files/collect":
+		f.collecting.Lock()
+		defer f.collecting.Unlock()
 		for _, w := range f.waiting(ctx, m) {
 			f.receive(m, w)
 		}
@@ -171,16 +175,26 @@ func online(m *mux.Mux, fn func(name string, lc *local.Client)) {
 func (f *Files) waiting(ctx context.Context, m *mux.Mux) []waitingFile {
 	list := []waitingFile{}
 	online(m, func(name string, lc *local.Client) {
-		files, err := lc.WaitingFiles(ctx)
-		if err != nil {
-			return
-		}
-		for _, w := range files {
-			if !f.handled(name, w.Name) {
-				list = append(list, waitingFile{name, w.Name, w.Size})
-			}
-		}
+		list = append(list, f.unhandled(name, func() ([]apitype.WaitingFile, error) { return lc.WaitingFiles(ctx) })...)
 	})
+	return list
+}
+
+// unhandled asks a tailnet for its files and leaves out those dealt with
+// here. One that was being collected may be done by the time the answer is
+// here, so what counts is also how things were before asking.
+func (f *Files) unhandled(tailnet string, ask func() ([]apitype.WaitingFile, error)) (list []waitingFile) {
+	before := f.transfers()
+	files, err := ask()
+	if err != nil {
+		return nil
+	}
+	now := f.transfers()
+	for _, w := range files {
+		if !handled(before, tailnet, w.Name) && !handled(now, tailnet, w.Name) {
+			list = append(list, waitingFile{tailnet, w.Name, w.Size})
+		}
+	}
 	return list
 }
 
@@ -347,10 +361,8 @@ func (f *Files) Busy() bool {
 	return slices.ContainsFunc(f.list, func(t *transfer) bool { return t.State == "waiting" || t.State == "moving" })
 }
 
-func (f *Files) handled(tailnet, name string) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return slices.ContainsFunc(f.list, func(t *transfer) bool {
+func handled(list []transfer, tailnet, name string) bool {
+	return slices.ContainsFunc(list, func(t transfer) bool {
 		return t.Incoming && t.Tailnet == tailnet && t.Name == name && t.State != "done"
 	})
 }

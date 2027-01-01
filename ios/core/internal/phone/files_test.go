@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"tailscale.com/client/tailscale/apitype"
 	"tailscale.com/net/netns"
 	"tailscale.com/tailcfg"
 	"tailscale.com/tailcfg/peercap"
@@ -245,13 +246,45 @@ func TestStoppedFileIsNotCollectedAgain(t *testing.T) {
 		}
 		return nil
 	})
-	if s := state(1); s != "cancelled" || !f.handled("home", "a") || !f.handled("home", "b") {
-		t.Errorf("a is %q; handled: a %v, b %v", s, f.handled("home", "a"), f.handled("home", "b"))
+	waiting := func() []waitingFile {
+		return f.unhandled("home", func() ([]apitype.WaitingFile, error) {
+			return []apitype.WaitingFile{{Name: "a"}, {Name: "b"}}, nil
+		})
+	}
+	if s, w := state(1), waiting(); s != "cancelled" || len(w) != 0 {
+		t.Errorf("a is %q; waiting: %+v", s, w)
 	}
 	f.drop(1)
 	f.drop(2)
-	if f.handled("home", "a") || f.handled("home", "b") || len(f.transfers()) != 0 {
-		t.Errorf("clearing them doesn't allow another try: %+v", f.transfers())
+	if w := waiting(); len(w) != 2 || len(f.transfers()) != 0 {
+		t.Errorf("clearing them doesn't allow another try: %+v, %+v", w, f.transfers())
+	}
+}
+
+// A file can be collected between a tailnet listing it and the answer
+// getting here. It must not be fetched a second time.
+func TestFileCollectedWhileListingIsNotCollectedAgain(t *testing.T) {
+	f, err := NewFiles(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	finish := make(chan struct{})
+	f.start(&transfer{Tailnet: "home", Name: "a", Incoming: true}, func(context.Context, func(int64)) error {
+		<-finish
+		return nil
+	}, nil)
+	list := func() ([]apitype.WaitingFile, error) { return []apitype.WaitingFile{{Name: "a"}}, nil }
+	if w := f.unhandled("home", func() ([]apitype.WaitingFile, error) {
+		close(finish)
+		f.running.Wait()
+		return list()
+	}); len(w) != 0 {
+		t.Errorf("collected again: %+v", w)
+	}
+	// Another file of that name is a new one.
+	if w := f.unhandled("home", list); len(w) != 1 {
+		t.Errorf("a new file is not collected: %+v", w)
 	}
 }
 
