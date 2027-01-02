@@ -21,6 +21,17 @@ import (
 // the Windows installer puts it there.
 const defaultTUNName = "tailmux"
 
+// tailmuxNRPTGUID is the base for Tailmux's NRPT rule keys. Windows only
+// honors DnsPolicyConfig subkeys named like a GUID; a descriptive name such
+// as "{tailmux-00}" is silently ignored by the DNS client. The last two
+// bytes are reserved for the rule's chunk index.
+var tailmuxNRPTGUID = windows.GUID{
+	Data1: 0xC328C7E9,
+	Data2: 0x9450,
+	Data3: 0x43B9,
+	Data4: [8]byte{0x85, 0xE1, 0xEE, 0x86, 0xED, 0xFC, 0x00, 0x00},
+}
+
 type windowsOS struct{}
 
 func newOSConfig(mux.TUNConfig) (osConfig, error) {
@@ -112,11 +123,31 @@ func nrptName(d string) string {
 // official Tailscale client uses the same mechanism.
 const (
 	nrptBase = `SYSTEM\CurrentControlSet\Services\Dnscache\Parameters\DnsPolicyConfig`
-	// Our rule keys are {tailmux-NN}; Windows reads every subkey.
-	nrptPrefix = "{tailmux-"
+	// Older Tailmux builds used {tailmux-NN}. Windows ignored those keys
+	// because an NRPT rule key must be a GUID; sweeps remove them too.
+	legacyNRPTPrefix = "{tailmux-"
 	// Windows ignores rules with more names than this.
 	nrptMaxNames = 50
 )
+
+func nrptRuleName(i int) string {
+	g := tailmuxNRPTGUID
+	g.Data4[6] = byte(i >> 8)
+	g.Data4[7] = byte(i)
+	return g.String()
+}
+
+func isTailmuxNRPTRule(name string) bool {
+	if strings.HasPrefix(name, legacyNRPTPrefix) {
+		return true
+	}
+	g, err := windows.GUIDFromString(name)
+	if err != nil {
+		return false
+	}
+	g.Data4[6], g.Data4[7] = 0, 0
+	return g == tailmuxNRPTGUID
+}
 
 func (w windowsOS) setDNS(_ string, domains, _ []string, server netip.Addr) (bool, error) {
 	w.removeNRPT()
@@ -126,7 +157,7 @@ func (w windowsOS) setDNS(_ string, domains, _ []string, server netip.Addr) (boo
 		for j, d := range chunk {
 			names[j] = nrptName(d)
 		}
-		k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, fmt.Sprintf(`%s\%s%02d}`, nrptBase, nrptPrefix, i), registry.SET_VALUE)
+		k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, nrptBase+`\`+nrptRuleName(i), registry.SET_VALUE)
 		if err != nil {
 			return false, fmt.Errorf("NRPT: %w", err)
 		}
@@ -136,6 +167,8 @@ func (w windowsOS) setDNS(_ string, domains, _ []string, server netip.Addr) (boo
 			k.SetStringValue("GenericDNSServers", server.String()),
 			k.SetDWordValue("ConfigOptions", 8), // use GenericDNSServers
 			k.SetStringValue("IPSECCARestriction", ""),
+			k.SetStringValue("DisplayName", fmt.Sprintf("tailmux-%02d", i)),
+			k.SetStringValue("Comment", "Tailmux split DNS"),
 		)
 		k.Close()
 		if err != nil {
@@ -151,7 +184,7 @@ func (windowsOS) dnsIntact(_ string, domains, _ []string) bool {
 	if len(domains) == 0 {
 		return true
 	}
-	k, err := registry.OpenKey(registry.LOCAL_MACHINE, nrptBase+`\`+nrptPrefix+`00}`, registry.QUERY_VALUE)
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, nrptBase+`\`+nrptRuleName(0), registry.QUERY_VALUE)
 	if err != nil {
 		return false
 	}
@@ -177,7 +210,7 @@ func (windowsOS) removeNRPT() {
 	k.Close()
 	removed := false
 	for _, s := range subs {
-		if strings.HasPrefix(s, nrptPrefix) {
+		if isTailmuxNRPTRule(s) {
 			registry.DeleteKey(registry.LOCAL_MACHINE, nrptBase+`\`+s)
 			removed = true
 		}
