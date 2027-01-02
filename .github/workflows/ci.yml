@@ -353,7 +353,10 @@ jobs:
             msi=$(cygpath -w "$(ls $bundle/msi/*.msi)")
             msiexec /i "$msi" /qn /norestart
             "$(cygpath -u "$PROGRAMFILES")/tailmux/tailmux.exe" service install
-            msiexec /x "$msi" /qn /norestart
+            # Without the property, a silent uninstall closes every program
+            # that has one of our files open. Now and then that is GitHub's
+            # own agent, and the runner is gone.
+            msiexec /x "$msi" /qn /norestart MSIRESTARTMANAGERCONTROL=Disable
             gone msi
             $bundle/nsis/*.exe /S
             dir="$(cygpath -u "$LOCALAPPDATA")/tailmux"
