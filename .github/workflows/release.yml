@@ -34,10 +34,33 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-  # tailmux.app, signed and notarized, in a DMG, with the feed that Sparkle
-  # reads for updates. docs/development.md lists the secrets.
-  macos-app:
+  # Installed apps read the feed of the latest release, so this one needs the
+  # previous feed until macos-app has been approved and is done, or if it fails.
+  # A rerun leaves the feed that is there, which may be macos-app's.
+  update-feed:
     needs: binaries
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: carry over the previous update feed
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name' | grep -qxF appcast.xml; then
+            echo "the release has a feed already"
+            exit 0
+          fi
+          previous=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' | grep -vxF "$GITHUB_REF_NAME" | head -1)
+          if gh release download "$previous" --pattern appcast.xml --dir "$RUNNER_TEMP"; then
+            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/appcast.xml"
+          fi
+
+  # tailmux.app, signed and notarized, in a DMG, with the feed that Sparkle
+  # reads for updates. Its secrets are in the release environment, which waits
+  # for the owner's approval. docs/development.md lists them.
+  macos-app:
+    needs: [binaries, update-feed]
+    environment: release
     runs-on: macos-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -46,14 +69,6 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      # Installed apps read the feed of the latest release, so this one needs
-      # the previous feed until the new DMG is ready, or if this job fails.
-      - name: carry over the previous update feed
-        run: |
-          previous=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' | grep -vxF "$GITHUB_REF_NAME" | head -1)
-          if gh release download "$previous" --pattern appcast.xml --dir "$RUNNER_TEMP"; then
-            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/appcast.xml" --clobber
-          fi
       - uses: apple-actions/import-codesign-certs@v7
         with:
           p12-file-base64: ${{ secrets.APPLE_CERTIFICATE }}
@@ -156,6 +171,7 @@ jobs:
   # a deploy key (secret TAP_DEPLOY_KEY) scoped to that one repository.
   homebrew:
     needs: binaries
+    environment: release
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
