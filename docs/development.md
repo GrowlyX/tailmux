@@ -45,7 +45,8 @@ TAILMUX_API=http://127.0.0.1:21056 macos/build/tailmux.app/Contents/MacOS/Tailmu
 
 ## Releasing
 
-Push a `v*` tag. The release workflow then:
+Push a `v*` tag, which only the owner can. After step 2, approve the `release`
+environment on the run's page. The release workflow:
 
 1. runs the tests;
 2. publishes binaries and the `tailmux-cli` Linux packages with GoReleaser;
@@ -60,8 +61,12 @@ Renovate updates the `tailmux-app` cask in the tap after the DMG is attached.
 
 ### Signing the macOS app
 
-The `macos-app` job needs these in **Settings > Secrets and variables >
-Actions**. It fails without them; the other jobs don't use them.
+The `macos-app` job needs these in **Settings > Environments > release**. It
+fails without them. The `homebrew` job's `TAP_DEPLOY_KEY` is there too.
+
+Don't add them as repository secrets: a workflow on any branch can read those.
+Only a `v*` tag can use this environment, and both jobs wait until the owner
+approves them on the run's page.
 
 | Name | Kind | Value |
 | --- | --- | --- |
