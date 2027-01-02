@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	wgtun "github.com/tailscale/wireguard-go/tun"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 	"golang.zx2c4.com/wireguard/windows/tunnel/winipcfg"
@@ -21,10 +22,29 @@ import (
 // the Windows installer puts it there.
 const defaultTUNName = "tailmux"
 
+// tailmuxTUNGUID is Tailmux's own Wintun adapter identity. It must not be
+// Tailscale's well-known GUID: tailscale.com/net/tstun's init sets the
+// process-global wgtun.WintunStaticRequestedGUID to that value, and
+// Wintun uses the requested GUID verbatim as the SWD\WINTUN instance ID.
+var tailmuxTUNGUID = windows.GUID{
+	Data1: 0xF0AEFEBB,
+	Data2: 0xE0EA,
+	Data3: 0x4017,
+	Data4: [8]byte{0x9B, 0xFF, 0x96, 0x1E, 0x63, 0x3B, 0x4A, 0xEF},
+}
+
 type windowsOS struct{}
 
 func newOSConfig(mux.TUNConfig) (osConfig, error) {
 	w := windowsOS{}
+	// internal/mux imports Tailscale's tstun package, whose Windows init
+	// overwrites these globals with Tailscale's fixed adapter GUID and
+	// "Tailscale" tunnel type. Left alone, CreateTUN asks Wintun to create
+	// SWD\WINTUN\{37217669-42DA-4657-A55B-0D995D328250}, colliding with a
+	// running Tailscale adapter. Claim Tailmux's own identity before the
+	// device is created.
+	wgtun.WintunStaticRequestedGUID = &tailmuxTUNGUID
+	wgtun.WintunTunnelType = "Tailmux"
 	w.removeNRPT() // leftovers from a crash
 	return w, nil
 }
