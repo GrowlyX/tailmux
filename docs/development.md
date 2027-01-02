@@ -64,9 +64,15 @@ Renovate updates the `tailmux-app` cask in the tap after the DMG is attached.
 The `macos-app` job needs these in **Settings > Environments > release**. It
 fails without them. The `homebrew` job's `TAP_DEPLOY_KEY` is there too.
 
-Don't add them as repository secrets: a workflow on any branch can read those.
-Only a `v*` tag can use this environment, and both jobs wait until the owner
-approves them on the run's page.
+The environment has to exist, with these settings, before the workflow first
+uses it. GitHub otherwise makes one without any protection.
+
+- **Required reviewers**: the owner, who approves both jobs on the run's page.
+- **Deployment branches and tags**: selected ones only, with the tag `v*`.
+
+Don't keep them as repository secrets, and delete any that are there: a workflow
+on any branch can read those. A ruleset for all tags lets only the owner make,
+move or delete one.
 
 | Name | Kind | Value |
 | --- | --- | --- |

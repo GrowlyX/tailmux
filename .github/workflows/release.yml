@@ -36,6 +36,7 @@ jobs:
 
   # Installed apps read the feed of the latest release, so this one needs the
   # previous feed until macos-app has been approved and is done, or if it fails.
+  # A rerun leaves the feed that is there, which may be macos-app's.
   update-feed:
     needs: binaries
     runs-on: ubuntu-latest
@@ -45,9 +46,13 @@ jobs:
     steps:
       - name: carry over the previous update feed
         run: |
+          if gh release view "$GITHUB_REF_NAME" --json assets -q '.assets[].name' | grep -qxF appcast.xml; then
+            echo "the release has a feed already"
+            exit 0
+          fi
           previous=$(gh release list --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' | grep -vxF "$GITHUB_REF_NAME" | head -1)
           if gh release download "$previous" --pattern appcast.xml --dir "$RUNNER_TEMP"; then
-            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/appcast.xml" --clobber
+            gh release upload "$GITHUB_REF_NAME" "$RUNNER_TEMP/appcast.xml"
           fi
 
   # tailmux.app, signed and notarized, in a DMG, with the feed that Sparkle
